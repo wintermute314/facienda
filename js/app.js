@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.2.2';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -374,9 +374,13 @@ function ask({ title, body = '', fields = [], buttons }) {
   });
 }
 
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2600);
+// Melding onderaan. Met `undo` erbij komt er een knop "Ongedaan maken" en blijft ze langer staan.
+function toast(msg, undo) {
+  const t = $('#toast');
+  t.innerHTML = esc(msg) + (undo ? ' <button class="undo" type="button">Ongedaan maken</button>' : '');
+  t.hidden = false;
+  if (undo) t.querySelector('.undo').onclick = (e) => { e.stopPropagation(); undo(); t.hidden = true; };
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, undo ? 6000 : 2600);
 }
 
 function tagFromInput(raw) {
@@ -391,7 +395,8 @@ function tagFromInput(raw) {
 async function act(a, el, e) {
   const id = el.dataset.id;
   switch (a) {
-    case 'toggle': e.stopPropagation(); { const t = state.tasks.get(id); store.setDone(id, !t.done); if (!t.done) toast('Afgevinkt'); } break;
+    case 'toggle': e.stopPropagation(); { const wasDone = state.tasks.get(id).done; store.setDone(id, !wasDone);
+      toast(wasDone ? 'Teruggezet' : 'Afgevinkt', () => store.setDone(id, wasDone)); } break;
     case 'open': openTask(id); break;
     case 'pick': selected.has(id) ? selected.delete(id) : selected.add(id); render(); break;
     case 'filter-tag': e.stopPropagation();
