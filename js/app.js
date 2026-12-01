@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.4';
+export const APP_VERSION = '0.3.5';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -58,7 +58,9 @@ function matchFilter(t) {
   const doneView = filter.when === 'afgevinkt';
   if (!!t.done !== doneView) return false;
   const green = filter.mode === 'any' ? { any: filter.tags } : { all: filter.tags };
-  if (!matchRule(t, { ...green, none: filter.exc, prio: filter.prio, when: doneView ? null : filter.when })) return false;
+  // P4 staat standaard uit, maar een P4-taak die vandaag of vroeger moest gebeuren toont de app toch.
+  const prio = prioIsDefault() && !t.done && t.due && t.due <= today() ? [] : filter.prio;
+  if (!matchRule(t, { ...green, none: filter.exc, prio, when: doneView ? null : filter.when })) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
     const hay = (t.title + ' ' + (t.notes || '') + ' ' + (t.tagIds || []).map(tagLabel).join(' ')).toLowerCase();
