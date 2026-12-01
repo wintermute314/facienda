@@ -1,0 +1,18 @@
+{
+  "id": "/facienda/",
+  "name": "Facienda",
+  "short_name": "Facienda",
+  "description": "Persoonlijke takenlijst met tags, lijsten en dicteren.",
+  "lang": "nl",
+  "start_url": "./#/taken",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbf6f1",
+  "theme_color": "#e2603f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

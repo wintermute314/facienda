@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e2603f">
+<meta name="description" content="Persoonlijke takenlijst met tags, lijsten en dicteren.">
+<title>Facienda</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Figtree:wght@400;600;700;800&family=Literata:opsz,wght@7..72,700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script>try { var d = document.documentElement; d.dataset.size = localStorage.getItem("facienda.size") || "groot"; d.dataset.style = localStorage.getItem("facienda.style") || "zon"; } catch (e) {}</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/taken">Facienda</a>
+  <a class="ic" href="#/meer" aria-label="Instellingen">⚙︎</a>
+</header>
+<main id="main"></main>
+<nav class="tabbar">
+  <a href="#/taken" data-tab="taken"><span>✅</span>Taken</a>
+  <a href="#/lijsten" data-tab="lijsten"><span>🗂️</span>Lijsten</a>
+  <a href="#/tags" data-tab="tags"><span>🏷️</span>Tags</a>
+  <a href="#/meer" data-tab="meer"><span>⚙️</span>Meer</a>
+</nav>
+<div id="sheet" class="overlay" hidden><div class="panel"></div></div>
+<div id="listsheet" class="overlay" hidden><div class="panel"></div></div>
+<div id="dialog" class="overlay center" hidden><div class="panel"></div></div>
+<div id="report" class="overlay center" hidden><div class="panel"></div></div>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
