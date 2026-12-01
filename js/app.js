@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.3';
+export const APP_VERSION = '0.3.4';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -230,6 +230,7 @@ function bulkBar() {
       <button class="btn sm" data-act="bulk" data-v="tag" ${n ? '' : 'disabled'}>+ tag</button>
       <button class="btn sm" data-act="bulk" data-v="today" ${n ? '' : 'disabled'}>Vandaag</button>
       <button class="btn sm" data-act="bulk" data-v="tomorrow" ${n ? '' : 'disabled'}>Morgen</button>
+      ${n ? `<label class="btn sm datechip">📅 Datum…<input type="date" class="bulk-due" aria-label="Datum kiezen voor de geselecteerde taken"></label>` : '<button class="btn sm" disabled>📅 Datum…</button>'}
       <button class="btn sm" data-act="bulk" data-v="nodate" ${n ? '' : 'disabled'}>Geen datum</button>
       <button class="btn sm" data-act="bulk" data-v="link" ${n > 1 ? '' : 'disabled'}>Koppelen</button>
       <button class="btn sm" data-act="bulk" data-v="done" ${n ? '' : 'disabled'}>Afvinken</button>
@@ -508,6 +509,7 @@ async function act(a, el, e) {
     case 'open': openTask(id); break;
     case 'pick': selected.has(id) ? selected.delete(id) : selected.add(id); render(); break;
     case 'filter-tag': e.stopPropagation();
+      if (selecting) { const tid = el.closest('.task')?.dataset.id; if (tid) { selected.has(tid) ? selected.delete(tid) : selected.add(tid); render(); } return; }
       if (editing) closeSheet();
       if (location.hash.startsWith('#/tags') || location.hash.startsWith('#/lijsten')) { clearFilter(); filter.tags = [id]; location.hash = '#/taken'; return; }
       if (!filter.tags.includes(id)) { filter.exc = filter.exc.filter(x => x !== id); filter.tags = [...filter.tags, id]; } // tag op een taak: groen erbij
@@ -782,6 +784,9 @@ document.addEventListener('input', (e) => {
   if (e.target.classList.contains('e-tag') && editing) { const k = e.target.dataset.kind; $('#sugg-' + k).innerHTML = suggHtml(state.tasks.get(editing), k === 'per', e.target.value); }
 });
 document.addEventListener('change', (e) => {
+  if (e.target.classList.contains('bulk-due') && e.target.value) {
+    const ids = [...selected], due = e.target.value; ids.forEach(i => store.updateTask(i, { due }));
+    toast(`${ids.length} ${ids.length === 1 ? 'taak' : 'taken'} op ${fmtDue(due)}`); selected.clear(); selecting = false; render(); }
   if (e.target.classList.contains('rv-due')) { capReview[+e.target.dataset.i].due = e.target.value || null; renderAdd(); }
   if (e.target.id === 'e-due' && editing) { saveSheetText(); store.updateTask(editing, { due: e.target.value || null }); openTask(editing); }
 });
