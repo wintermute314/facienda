@@ -17,7 +17,11 @@
 <body>
 <header class="top">
   <a class="brand" href="#/taken">Facienda</a>
-  <a class="ic" href="#/meer" aria-label="Instellingen">⚙︎</a>
+  <span class="icons">
+    <button class="ib tk" data-act="search" aria-label="Zoeken">🔎</button>
+    <button class="ib tk" data-act="select-mode" aria-label="Selecteren">☑︎</button>
+    <a class="ib" href="#/meer" aria-label="Instellingen">⚙︎</a>
+  </span>
 </header>
 <main id="main"></main>
 <nav class="tabbar">
@@ -26,6 +30,9 @@
   <a href="#/tags" data-tab="tags"><span>🏷️</span>Tags</a>
   <a href="#/meer" data-tab="meer"><span>⚙️</span>Meer</a>
 </nav>
+<button class="fab tk" data-act="add" aria-label="Nieuwe taak">+</button>
+<div id="addsheet" class="overlay" hidden><div class="panel"></div></div>
+<div id="filtersheet" class="overlay" hidden><div class="panel"></div></div>
 <div id="sheet" class="overlay" hidden><div class="panel"></div></div>
 <div id="listsheet" class="overlay" hidden><div class="panel"></div></div>
 <div id="dialog" class="overlay center" hidden><div class="panel"></div></div>

@@ -2,7 +2,7 @@
 // - Firestore (met Google-login en offline-kopie op het toestel)
 // - demo (voorbeeldtaken in localStorage, zolang er geen Firebase-config is)
 import { firebaseConfig } from './config.js';
-import { addDays, DEFAULT_PRIO } from './parse.js';
+import { addDays, isoDate, DEFAULT_PRIO, WEEKDAYS, parseQuick, matchExistingTags } from './parse.js';
 
 export const SCHEMA_VERSION = '1.0';
 export const state = { tasks: new Map(), tags: new Map(), lists: new Map(), user: null, mode: firebaseConfig ? 'firebase' : 'demo', ready: false };
@@ -15,11 +15,11 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '').s
 const now = () => new Date().toISOString();
 
 // ---------- backend: Firestore ----------
-let fb = null, db = null, auth = null, unsubs = [];
+let fb = null, db = null, auth = null, app = null, unsubs = [];
 
 async function startFirebase() {
   fb = await import('../vendor/firebase.js');
-  const app = fb.initializeApp(firebaseConfig);
+  app = fb.initializeApp(firebaseConfig);
   auth = fb.getAuth(app);
   db = fb.initializeFirestore(app, { localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }) });
   try { await fb.getRedirectResult(auth); } catch (e) { console.warn(e); }
@@ -184,6 +184,27 @@ export function addList(l) {
 }
 export function updateList(id, patch) { write([{ coll: 'lists', id, op: 'update', data: { ...patch, updatedAt: now() } }]); }
 export function deleteList(id) { write([{ coll: 'lists', id, op: 'delete' }]); }
+
+// Tekst laten omzetten in taken door Claude (Firebase-functie "structureer").
+// Geeft [{title, notes, prio, due, tags:[{name, kind, isNew}]}] terug, om eerst na te lezen.
+export async function structure(text, tags) {
+  const d = new Date();
+  if (state.mode === 'demo') return demoStructure(text, d);
+  const call = fb.httpsCallable(fb.getFunctions(app, 'europe-west1'), 'structureer', { timeout: 70000 });
+  const res = await call({ text, tags, today: isoDate(d), weekday: WEEKDAYS[d.getDay()] });
+  return res.data?.tasks || [];
+}
+// Demomodus: geen Claude, enkel zinnen splitsen en de snelle notatie toepassen, zodat het nalezen te proberen valt.
+async function demoStructure(text, d) {
+  await new Promise(r => setTimeout(r, 400));
+  const known = [...state.tags.values()];
+  return text.split(/\n+|(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).map(line => {
+    const p = parseQuick(line, d);
+    const tags = [...p.tags.map(t => ({ ...t, isNew: !findTag(t.name) })),
+      ...matchExistingTags(p.title, known, p.tags.map(t => t.name)).map(t => ({ name: t.name, kind: t.kind, isNew: false }))];
+    return { title: p.title, notes: '', prio: p.prio, due: p.due, tags };
+  }).filter(t => t.title);
+}
 
 export function exportAll() {
   return { format: 'facienda', schemaVersion: SCHEMA_VERSION, exportedAt: now(),

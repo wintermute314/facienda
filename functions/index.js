@@ -1,0 +1,118 @@
+// Firebase-functie "structureer": zet gedicteerde of getypte tekst om in taken via Claude.
+// De API-sleutel staat als geheim in Google (firebase functions:secrets:set ANTHROPIC_API_KEY),
+// nooit in deze repo. Enkel de eigenaar (TOEGELATEN_UID in functions/.env.<project>) mag ze gebruiken.
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { defineSecret, defineString } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import Anthropic from '@anthropic-ai/sdk';
+
+initializeApp();
+const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+const TOEGELATEN_UID = defineString('TOEGELATEN_UID');
+const MAX_PER_DAG = 200;
+const MODEL = 'claude-haiku-5-5';
+
+const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['tasks'],
+  properties: {
+    tasks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'notes', 'prio', 'due', 'tags'],
+        properties: {
+          title: { type: 'string', description: 'Korte, duidelijke taaktitel in het Nederlands, zonder tags, datum of prioriteit.' },
+          notes: { type: 'string', description: 'Extra uitleg uit de tekst, of lege string.' },
+          prio: { type: 'integer', enum: [1, 2, 3, 4] },
+          due: { type: 'string', description: 'Datum als JJJJ-MM-DD, of lege string als er geen datum genoemd wordt.' },
+          tags: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'kind'],
+              properties: {
+                name: { type: 'string', description: 'Tagnaam in kleine letters, één woord.' },
+                kind: { type: 'string', enum: ['onderwerp', 'persoon', 'soort'] },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+function systemPrompt({ today, weekday, tags }) {
+  const lijst = tags.length ? tags.map(t => `- ${t.name} (${t.kind})`).join('\n') : '(nog geen tags)';
+  return `Je zet een gedicteerde of getypte notitie om in taken voor een persoonlijke takenlijst. Vandaag is ${weekday} ${today}.
+
+Regels:
+- Splits de tekst in afzonderlijke taken. Eén handeling per taak. Houd titels kort (liefst onder 60 tekens), in het Nederlands, beginnend met wat er moet gebeuren.
+- Verbeter duidelijke dicteerfouten en laat stopwoorden weg. Verzin geen taken die niet in de tekst staan.
+- Prioriteit 1 tot 4: 1 = dringend, 2 = belangrijk, 3 = normaal, 4 = ooit eens. Standaard 3. "dringend", "asap", "absoluut vandaag" geeft 1. Expliciet "P2", "prioriteit twee" volg je letterlijk.
+- Datum: reken woorden als "morgen", "vrijdag", "volgende week dinsdag", "eind deze maand" om naar JJJJ-MM-DD ten opzichte van vandaag. Een weekdag zonder meer is de eerstvolgende (vandaag niet meegeteld). Geen datum genoemd: lege string.
+- Tags: gebruik bij voorkeur bestaande tags. Een naam van een persoon koppel je aan de bestaande persoon-tag als die bestaat. Bellen, mailen, lezen en dergelijke horen bij de soort-tags als die bestaan. Maak enkel een nieuwe tag als het duidelijk een terugkerend onderwerp of een persoon is. Hoogstens 3 tags per taak. Tagnamen in kleine letters, één woord.
+- Notities enkel als de tekst extra uitleg geeft die niet in de titel past.
+
+Bestaande tags:
+${lijst}`;
+}
+
+export const structureer = onCall(
+  { region: 'europe-west1', secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 60, memory: '256MiB', maxInstances: 2 },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Eerst aanmelden.');
+    if (uid !== TOEGELATEN_UID.value()) throw new HttpsError('permission-denied', 'Deze functie is enkel voor de eigenaar.');
+
+    const d = request.data || {};
+    const text = String(d.text || '').trim().slice(0, 8000);
+    if (!text) throw new HttpsError('invalid-argument', 'Geen tekst.');
+    const tags = Array.isArray(d.tags) ? d.tags.slice(0, 500).map(t => ({ name: String(t.name || '').slice(0, 40), kind: String(t.kind || 'onderwerp') })) : [];
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(d.today || '') ? d.today : new Date().toISOString().slice(0, 10);
+    const weekday = String(d.weekday || '').slice(0, 12);
+
+    // Eenvoudige dagteller tegen per ongeluk eindeloos gebruik.
+    const db = getFirestore();
+    const teller = db.doc(`users/${uid}/meta/gebruik`);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(teller);
+      const s = snap.exists ? snap.data() : {};
+      const n = s.dag === today ? (s.aantal || 0) : 0;
+      if (n >= MAX_PER_DAG) throw new HttpsError('resource-exhausted', 'Daglimiet bereikt.');
+      tx.set(teller, { dag: today, aantal: n + 1, totaal: FieldValue.increment(1) }, { merge: true });
+    });
+
+    const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY.value() });
+    const res = await client.messages.create({
+      model: MODEL,
+      max_tokens: 4000,
+      system: systemPrompt({ today, weekday, tags }),
+      messages: [{ role: 'user', content: text }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+    });
+    if (res.stop_reason === 'refusal') throw new HttpsError('failed-precondition', 'Claude weigerde deze tekst.');
+    if (res.stop_reason === 'max_tokens') throw new HttpsError('resource-exhausted', 'Tekst te lang om in één keer te verwerken.');
+    const block = res.content.find(b => b.type === 'text');
+    let out;
+    try { out = JSON.parse(block?.text || ''); } catch { throw new HttpsError('internal', 'Onverwacht antwoord van Claude.'); }
+
+    const known = new Set(tags.map(t => t.name.toLowerCase()));
+    const tasks = (out.tasks || []).map(t => ({
+      title: String(t.title || '').trim(),
+      notes: String(t.notes || '').trim(),
+      prio: [1, 2, 3, 4].includes(t.prio) ? t.prio : 3,
+      due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
+      tags: (t.tags || []).slice(0, 3).map(g => {
+        const name = String(g.name || '').toLowerCase().replace(/^[@#]/, '').trim();
+        return { name, kind: g.kind, isNew: !known.has(name) };
+      }).filter(g => g.name),
+    })).filter(t => t.title);
+    return { tasks, usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
+  },
+);

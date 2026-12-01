@@ -57,3 +57,21 @@ export function parseQuick(text, today = new Date()) {
   if (title) title = title.charAt(0).toUpperCase() + title.slice(1);
   return { title, tags, prio, due };
 }
+
+// Bestaande tags herkennen aan een gewoon woord in de tekst ("griet" -> tag griet), ook enkel- of meervoud
+// ("offerte" -> tag offertes). Nieuwe tags ontstaan enkel met # of @. Geeft de gevonden tags terug, zonder dubbels
+// en zonder de tags in `skip` (namen die al met # of @ vermeld zijn).
+export function matchExistingTags(text, tags, skip = []) {
+  const words = new Set((text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) || []));
+  const skipSet = new Set(skip.map(s => s.toLowerCase()));
+  const found = [];
+  for (const t of tags) {
+    const n = (t.name || '').toLowerCase();
+    if (n.length < 3 || skipSet.has(n) || found.includes(t)) continue;
+    const variants = [n, n + 's', n + 'en'];
+    if (n.endsWith('en') && n.length > 4) variants.push(n.slice(0, -2));
+    if (n.endsWith('s') && n.length > 3) variants.push(n.slice(0, -1));
+    if (variants.some(v => words.has(v))) found.push(t);
+  }
+  return found;
+}

@@ -11,7 +11,9 @@ onder je eigen Google-account, met een offline-kopie op de gsm.
 - **Koppelen**: taken kunnen naar elkaar verwijzen ("hoort bij"), los van tags.
 - **Selecteren**: meerdere taken tegelijk een tag, datum of koppeling geven, of afvinken.
 - **Snelle notatie** bij het invoeren: `#tag`, `@persoon`, `P1`–`P4` (ook "prioriteit 1") of "dringend", en "morgen", "vrijdag", "15/12".
-  Meerdere regels geven meerdere taken. Later structureert Claude gedicteerde tekst.
+  Meerdere regels geven meerdere taken. Bestaande tags worden ook herkend als gewoon woord ("griet" → `@griet`); nieuwe tags enkel met # of @.
+- **✨ Structureer**: een langere, gedicteerde tekst laat je door Claude omzetten in taken met datum, prioriteit en tags. Je leest ze eerst na.
+  Dat loopt via de Firebase-functie in `functions/` (zie hieronder). Zonder verbinding werkt gewoon Toevoegen.
 
 Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 
@@ -27,6 +29,8 @@ Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 | `vendor/firebase.js` | Firebase-SDK als één bestand (zie hieronder) |
 | `firestore.rules` | Beveiliging: enkel de eigenaar leest en schrijft zijn eigen gegevens |
 | `sw.js` | Service worker voor offline gebruik |
+| `functions/` | Firebase-functie `structureer`: roept Claude aan met de geheime API-sleutel |
+| `firebase.json`, `.firebaserc` | Instellingen voor `firebase deploy` |
 | `tools/` | Tests en het script voor `vendor/firebase.js` |
 
 ## Een nieuwe versie uitbrengen
@@ -47,7 +51,23 @@ npm test
 node tools/build-vendor.mjs 13.3.0
 ```
 
+## De Claude-functie installeren
+
+Eenmalig, op een computer met Node 22 en de Firebase-CLI (`npm i -g firebase-tools`), met het Blaze-abonnement actief:
+
+```
+firebase login
+firebase functions:secrets:set ANTHROPIC_API_KEY      # plak de sleutel van console.anthropic.com, hij blijft bij Google
+echo "TOEGELATEN_UID=<jouw uid uit Firebase › Authentication>" > functions/.env.facienda-360b6
+cd functions && npm install && cd ..
+firebase deploy --only functions
+```
+
+`functions/.env.*` staat in `.gitignore`. De functie gebruikt het model `claude-haiku-5-5`, telt het gebruik per dag
+in `users/<uid>/meta/gebruik` en stopt na 200 oproepen per dag.
+
 ## Beveiliging
 
 De Firebase-webconfiguratie in `js/config.js` is geen geheim. De toegang wordt geregeld door
-`firestore.rules` (plak die in Firebase › Firestore › Regels). Een Claude-API-sleutel komt nooit in deze repo.
+`firestore.rules` (plak die in Firebase › Firestore › Regels). Een Claude-API-sleutel komt nooit in deze repo: die staat als geheim in Google Cloud en enkel de functie kan hem lezen.
+De functie aanvaardt enkel oproepen van de ingelogde eigenaar (`TOEGELATEN_UID`).

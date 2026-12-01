@@ -1,9 +1,9 @@
 // Facienda: persoonlijke takenlijst. Vanilla JS, geen build-stap.
 import * as store from './store.js';
 import { state } from './store.js';
-import { parseQuick, isoDate, addDays } from './parse.js';
+import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.2.2';
+export const APP_VERSION = '0.3.0';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -26,10 +26,16 @@ applyPrefs();
 // ---------- filter (huidige selectie) ----------
 // Prioriteiten: vier aan/uit-knoppen. Standaard P1-P3 aan; P4 (ooit eens) staat uit.
 const PRIO_DEFAULT = [1, 2, 3];
-const filter = { when: null, tags: [], exc: [], prio: [...PRIO_DEFAULT], q: '', showDone: false }; // tags = groen (moet erin), exc = rood (eruit)
+// when: één keuze (vandaag, week, te-laat, geen-datum, afgevinkt). tags = groen (moet erin), exc = rood (eruit).
+// mode: bij meerdere groene tags 'all' (taak heeft ze allemaal) of 'any' (minstens één).
+const filter = { when: null, tags: [], exc: [], mode: 'all', prio: [...PRIO_DEFAULT], q: '' };
 const prioIsDefault = () => filter.prio.join() === PRIO_DEFAULT.join();
 const filterEmpty = () => !filter.when && !filter.tags.length && !filter.exc.length && prioIsDefault() && !filter.q;
-function clearFilter() { filter.when = null; filter.tags = []; filter.exc = []; filter.prio = [...PRIO_DEFAULT]; filter.q = ''; }
+function clearFilter() { filter.when = null; filter.tags = []; filter.exc = []; filter.mode = 'all'; filter.prio = [...PRIO_DEFAULT]; filter.q = ''; }
+const WHEN_OPTS = [['', 'Alles', 'Alles'], ['vandaag', 'Vandaag (ook te laat)', 'Vandaag'], ['week', 'Deze week', 'Week'], ['te-laat', 'Te laat', 'Te laat'],
+  ['geen-datum', 'Zonder datum', 'Geen datum'], ['afgevinkt', 'Afgevinkt', 'Afgevinkt']];
+const PRIO_NAMES = { 1: 'dringend', 2: 'belangrijk', 3: 'normaal', 4: 'ooit eens' };
+let openPop = null, showSearch = false; // open keuzemenu in de filterbalk, zoekveld zichtbaar
 
 function matchWhen(t, when) {
   const d = today();
@@ -49,7 +55,10 @@ function matchRule(t, r) {
   return matchWhen(t, r.when);
 }
 function matchFilter(t) {
-  if (!matchRule(t, { all: filter.tags, none: filter.exc, prio: filter.prio, when: filter.when })) return false;
+  const doneView = filter.when === 'afgevinkt';
+  if (!!t.done !== doneView) return false;
+  const green = filter.mode === 'any' ? { any: filter.tags } : { all: filter.tags };
+  if (!matchRule(t, { ...green, none: filter.exc, prio: filter.prio, when: doneView ? null : filter.when })) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
     const hay = (t.title + ' ' + (t.notes || '') + ' ' + (t.tagIds || []).map(tagLabel).join(' ')).toLowerCase();
@@ -100,60 +109,118 @@ function taskRow(t) {
 function groupedList(tasks) {
   const d = today();
   const open = tasks.filter(t => !t.done).sort(sortTasks);
-  const groups = [
+  const groups = filter.when === 'afgevinkt' ? [['Afgevinkt', tasks.filter(t => t.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''))]] : [
     ['Te laat', open.filter(t => t.due && t.due < d)],
     ['Vandaag', open.filter(t => t.due === d)],
     ['Binnenkort', open.filter(t => t.due && t.due > d)],
     ['Zonder datum', open.filter(t => !t.due)],
   ];
-  if (filter.showDone) groups.push(['Afgevinkt', tasks.filter(t => t.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''))]);
   const html = groups.filter(g => g[1].length).map(([n, items]) => `<h2>${n} <span class="cnt">${items.length}</span></h2>${items.map(taskRow).join('')}`).join('');
   return html || `<div class="empty"><p>Geen taken in deze selectie.</p>${filterEmpty() ? '' : '<button class="btn" data-act="clear-filter">Selectie wissen</button>'}</div>`;
 }
 
 // ---------- schermen ----------
+const currentList = () => { const h = location.hash; return h.startsWith('#/lijst/') ? state.lists.get(h.slice(8)) || null : null; };
+const poolFor = (list) => list ? [...state.tasks.values()].filter(t => matchRule(t, list.rule || {})) : [...state.tasks.values()];
+const isPerson = (id) => state.tags.get(id)?.kind === 'persoon';
+
 function viewTasks(listId) {
   const list = listId ? state.lists.get(listId) : null;
-  const pool = list ? [...state.tasks.values()].filter(t => matchRule(t, list.rule || {})) : [...state.tasks.values()];
+  const pool = poolFor(list);
   const tasks = pool.filter(matchFilter);
   const d = today();
-  const dueToday = openTasks().filter(t => t.due && t.due <= d).sort(sortTasks);
+  const dueToday = openTasks().filter(t => t.due && t.due <= d);
   const late = dueToday.filter(t => t.due < d).length;
-  const now = new Date();
-  const hero = list ? `<div class="hero"><div class="k">Lijst</div><div class="t">${esc(list.name)}</div>
-      <div class="s">${pool.filter(t => !t.done).length} open · ${esc(ruleText(list.rule))}</div></div>`
-    : `<button class="hero" data-act="when" data-v="vandaag"><div class="k">Vandaag · ${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}</div>
-      <div class="t">${dueToday.length ? `${dueToday.length} ${dueToday.length === 1 ? 'taak' : 'taken'}${late ? `, ${late} te laat` : ''}` : 'Niets gepland voor vandaag'}</div>
-      ${dueToday[0] ? `<div class="s">Eerst: ${esc(dueToday[0].title)}</div>` : ''}</button>`;
-
-  const usedTags = [...new Set(pool.filter(t => !t.done).flatMap(t => t.tagIds || []))].filter(id => state.tags.has(id))
-    .sort((a, b) => tagLabel(a).localeCompare(tagLabel(b)));
-  const whens = [['vandaag', 'Vandaag'], ['week', 'Deze week'], ['te-laat', 'Te laat'], ['geen-datum', 'Zonder datum']];
+  const slim = list
+    ? `<div class="slim"><span>${esc(list.name)} · ${pool.filter(t => !t.done).length} open</span><span>${esc(ruleText(list.rule))}</span></div>`
+    : `<button class="slim" data-act="when" data-v="vandaag" aria-pressed="${filter.when === 'vandaag'}"><span>${dueToday.length
+        ? `Vandaag: ${dueToday.length} ${dueToday.length === 1 ? 'taak' : 'taken'}${late ? ` · ${late} te laat` : ''}` : 'Vandaag: niets gepland'}</span>
+        <span>${filter.when === 'vandaag' ? 'tik voor alles' : dueToday.length ? 'tik om te tonen' : ''}</span></button>`;
   main.innerHTML = `
-    ${list ? '' : captureBox()}
-    ${hero}
-    <div class="filters">
-      ${whens.map(([k, l]) => `<button class="chip ${filter.when === k ? 'on' : ''}" data-act="when" data-v="${k}">${l}</button>`).join('')}
-      ${[1, 2, 3, 4].map(n => `<button class="chip ${filter.prio.includes(n) ? 'on' : ''}" data-act="prio-filter" data-v="${n}" aria-pressed="${filter.prio.includes(n)}" aria-label="P${n} ${filter.prio.includes(n) ? 'tonen' : 'verbergen'}">P${n}</button>`).join('')}
-      <button class="chip ${filter.showDone ? 'on' : ''}" data-act="show-done">Afgevinkt</button>
+    ${slim}
+    <div class="fwrap">
+      <div class="fbar">
+        ${dd('when', '📅', WHEN_OPTS.find(o => o[0] === (filter.when || ''))[2], !!filter.when)}
+        ${dd('prio', '⚑', filter.prio.length ? prioText(filter.prio) : 'geen', !prioIsDefault())}
+        ${dd('tags', '🏷', tagSummary(false), [...filter.tags, ...filter.exc].some(id => !isPerson(id)))}
+        ${dd('pers', '👤', tagSummary(true), [...filter.tags, ...filter.exc].some(isPerson))}
+        <button class="dd all ${filterEmpty() ? '' : 'act'}" data-act="filter-screen" aria-label="Volledige filter">⚙</button>
+      </div>
+      ${openPop ? popMenu(openPop, pool) : ''}
     </div>
-    <div class="filters tags">${[...new Set([...usedTags, ...filter.exc])].map(id => triChip(id, filter.tags.includes(id) ? 'inc' : filter.exc.includes(id) ? 'exc' : '', 'filter-tag')).join('')}</div>
-    <div class="selbar">
-      <input id="q" type="search" placeholder="Zoeken" value="${esc(filter.q)}" autocomplete="off">
-      ${filterEmpty() ? '' : `<button class="btn sm ghost" data-act="clear-filter">Wissen</button>${list ? '' : '<button class="btn sm" data-act="save-list">Bewaar als lijst</button>'}`}
-      <button class="btn sm ${selecting ? 'primary' : ''}" data-act="select-mode">${selecting ? 'Klaar' : 'Selecteren'}</button>
-    </div>
+    ${showSearch || filter.q ? `<div class="searchrow"><input id="q" type="search" placeholder="Zoeken in taken" value="${esc(filter.q)}" autocomplete="off">
+      <button class="btn sm ghost" data-act="search" aria-label="Zoeken sluiten">✕</button></div>` : ''}
     ${selecting ? bulkBar() : ''}
     <div id="list">${groupedList(tasks)}</div>`;
 }
 
-function captureBox() {
-  return `<form class="capture" id="capture">
-    <label for="cap" class="lbl">Nieuwe taak</label>
-    <textarea id="cap" rows="2" placeholder="Dicteer of typ, bv. ‘Ives bellen over de laadpaal #laadpaal @ives morgen P1’"></textarea>
-    <div id="cap-preview" class="cap-preview" hidden></div>
-    <div class="row"><span class="hint">#tag · @persoon · P1–P4 · morgen, vrijdag, 15/12</span><button class="btn primary" type="submit">Toevoegen</button></div>
-  </form>`;
+// Eén knop van de filterbalk.
+function dd(key, icon, value, active) {
+  const names = { when: 'Datum', prio: 'Prioriteit', tags: 'Tags', pers: 'Personen' };
+  return `<button class="dd ${active ? 'act' : ''} ${openPop === key ? 'open' : ''}" data-act="pop" data-v="${key}" aria-expanded="${openPop === key}" aria-label="${names[key]}: ${esc(value)}">
+    <i aria-hidden="true">${icon}</i><span class="v">${esc(value)}</span><span class="ar" aria-hidden="true">▾</span></button>`;
+}
+function tagSummary(persons) {
+  const inc = filter.tags.filter(id => isPerson(id) === persons), exc = filter.exc.filter(id => isPerson(id) === persons);
+  const all = [...inc.map(tagLabel), ...exc.map(id => '✕' + tagLabel(id))];
+  return all.length ? all[0] + (all.length > 1 ? ' +' + (all.length - 1) : '') : 'Alle';
+}
+// Uitklapmenu onder de filterbalk.
+function popMenu(key, pool) {
+  if (key === 'when') return `<div class="pop" role="menu"><div class="hint">Eén keuze</div>
+    ${WHEN_OPTS.map(([v, l]) => `<button class="opt ${(filter.when || '') === v ? 'sel' : ''}" data-act="pick-when" data-v="${v}"><span class="rd"></span>${l}</button>`).join('')}</div>`;
+  if (key === 'prio') return `<div class="pop" role="menu"><div class="hint">Meerdere keuzes</div>
+    ${[1, 2, 3, 4].map(n => `<button class="opt ${filter.prio.includes(n) ? 'sel' : ''}" data-act="prio-filter" data-v="${n}" aria-pressed="${filter.prio.includes(n)}">
+      <span class="bx ${filter.prio.includes(n) ? 'on' : ''}">${filter.prio.includes(n) ? '✓' : ''}</span><b style="color:var(--p${n})">P${n}</b>&nbsp;${PRIO_NAMES[n]}</button>`).join('')}
+    <div class="popfoot"><button class="btn sm ghost" data-act="prio-default">Standaard P1–P3</button><button class="btn sm primary" data-act="pop-close">Klaar</button></div></div>`;
+  const persons = key === 'pers';
+  const count = id => pool.filter(t => !t.done && (t.tagIds || []).includes(id)).length;
+  const ids = [...state.tags.values()].filter(t => (t.kind === 'persoon') === persons && (count(t.id) || filter.tags.includes(t.id) || filter.exc.includes(t.id)))
+    .sort((a, b) => a.name.localeCompare(b.name)).map(t => t.id);
+  return `<div class="pop" role="menu"><div class="hint">Meerdere keuzes · tik: groen erin, nog eens: rood eruit</div>
+    ${ids.map(id => { const st = filter.tags.includes(id) ? 'inc' : filter.exc.includes(id) ? 'exc' : '';
+      return `<button class="opt ${st ? 'sel' : ''}" data-act="tri-tag" data-id="${esc(id)}" aria-label="${esc(tagLabel(id))}: ${st === 'inc' ? 'opgenomen' : st === 'exc' ? 'uitgesloten' : 'niet gekozen'}">
+        <span class="bx ${st}">${st === 'inc' ? '✓' : st === 'exc' ? '✕' : ''}</span><span class="grow ${st === 'exc' ? 'strike' : ''}">${esc(tagLabel(id))}</span><span class="cnt">${count(id)}</span></button>`; }).join('')
+      || `<p class="muted small">${persons ? 'Nog geen personen. Typ @naam in een taak.' : 'Nog geen tags.'}</p>`}
+    <div class="popfoot"><button class="btn sm ghost" data-act="pop-clear" data-v="${key}">Wissen</button><button class="btn sm primary" data-act="pop-close">Klaar</button></div></div>`;
+}
+
+// ---------- volledige filter (⚙) ----------
+let fsName = '';
+function openFilterScreen() { openPop = null; fsName = ''; renderFilterScreen(); $('#filtersheet').hidden = false; }
+function renderFilterScreen() {
+  const panel = $('#filtersheet .panel');
+  const list = currentList();
+  const n = poolFor(list).filter(matchFilter).length;
+  const tags = [...state.tags.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const st = id => filter.tags.includes(id) ? 'inc' : filter.exc.includes(id) ? 'exc' : '';
+  const greens = filter.tags.length;
+  panel.innerHTML = `
+    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button><button class="btn primary" data-close>Toon ${n} ${n === 1 ? 'taak' : 'taken'}</button></div>
+    <h1>Filter</h1>
+    <span class="lbl">📅 Datum · één keuze</span>
+    <div class="filters">${WHEN_OPTS.map(([v, , s]) => `<button class="chip ${(filter.when || '') === v ? 'on' : ''}" data-act="pick-when" data-v="${v}">${s}</button>`).join('')}</div>
+    <span class="lbl">⚑ Prioriteit · meerdere</span>
+    <div class="filters">${[1, 2, 3, 4].map(p => `<button class="chip ${filter.prio.includes(p) ? 'on' : ''}" data-act="prio-filter" data-v="${p}" aria-pressed="${filter.prio.includes(p)}">P${p}</button>`).join('')}</div>
+    <span class="lbl">🏷 Tags · groen erin, rood eruit</span>
+    <div class="filters">${tags.filter(t => t.kind !== 'persoon').map(t => triChip(t.id, st(t.id), 'tri-tag')).join('') || '<span class="muted small">Nog geen tags.</span>'}</div>
+    <span class="lbl">👤 Personen · groen erin, rood eruit</span>
+    <div class="filters">${tags.filter(t => t.kind === 'persoon').map(t => triChip(t.id, st(t.id), 'tri-tag')).join('') || '<span class="muted small">Nog geen personen.</span>'}</div>
+    ${greens > 1 ? `<span class="lbl">Bij meerdere groene tags</span>
+    <div class="filters"><button class="chip ${filter.mode === 'all' ? 'on' : ''}" data-act="fs-mode" data-v="all">Taak heeft ze allemaal</button>
+      <button class="chip ${filter.mode === 'any' ? 'on' : ''}" data-act="fs-mode" data-v="any">Minstens één</button></div>` : ''}
+    ${list ? '' : `<div class="fs-save"><label class="lbl" for="fs-name">Bewaren als lijst</label>
+      <div class="row"><input id="fs-name" value="${esc(fsName)}" placeholder="Naam, bv. Huis zonder werk" autocomplete="off"><button class="btn" data-act="fs-save">Bewaar als lijst</button></div></div>`}
+    <div class="actions"><button class="btn" data-act="clear-filter">Alles wissen</button></div>`;
+}
+function saveFilterAsList() {
+  const name = ($('#fs-name')?.value || '').trim();
+  if (!name) { toast('Geef de lijst eerst een naam.'); $('#fs-name')?.focus(); return; }
+  const when = filter.when && filter.when !== 'afgevinkt' ? filter.when : null;
+  const rule = { all: filter.mode === 'all' ? [...filter.tags] : [], any: filter.mode === 'any' ? [...filter.tags] : [], none: [...filter.exc],
+    prio: filter.prio.length === 4 ? [] : [...filter.prio], when };
+  const lid = store.addList({ name, rule, tagId: null });
+  $('#filtersheet').hidden = true; clearFilter(); location.hash = '#/lijst/' + lid; toast('Lijst bewaard');
 }
 
 function bulkBar() {
@@ -195,7 +262,7 @@ function viewLists() {
       return `<a class="listcard" href="#/lijst/${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="c">${n} open</span><span class="r">${esc(ruleText(l.rule))}</span></a>`;
     }).join('') || '<p class="muted">Nog geen lijsten.</p>'}</div>
     <div class="actions col"><button class="btn primary" data-act="new-list">Nieuwe lijst</button></div>
-    <p class="muted small">Tip: op het scherm Taken kan je tags ook groen of rood tikken en dan “Bewaar als lijst” kiezen.</p>`;
+    <p class="muted small">Tip: op het scherm Taken stel je met ⚙ een filter samen en kies je “Bewaar als lijst”.</p>`;
 }
 
 function viewTags() {
@@ -263,7 +330,7 @@ function renderListEditor() {
   const hits = openTasks().filter(t => matchRule(t, rule)).sort(sortTasks);
   const whens = [['', 'Altijd'], ['vandaag', 'Tot vandaag'], ['week', 'Deze week'], ['te-laat', 'Te laat'], ['geen-datum', 'Zonder datum']];
   panel.innerHTML = `
-    <div class="sheet-head"><button class="btn sm ghost" data-close>Annuleren</button><button class="btn sm primary" data-act="le-save">Bewaren</button></div>
+    <div class="sheet-head"><button class="btn" data-close>✕ Annuleren</button><button class="btn primary" data-act="le-save">Bewaren</button></div>
     <h1>${draft.id ? 'Lijst aanpassen' : 'Nieuwe lijst'}</h1>
     <label class="lbl" for="le-name">Naam</label>
     <input id="le-name" value="${esc(draft.name)}" placeholder="bv. Laadpaal, Werk zonder telefoontjes" autocomplete="off">
@@ -303,8 +370,8 @@ function openTask(id) {
   const sheet = $('#sheet');
   const others = [...state.tasks.values()].filter(x => x.id !== id && !x.done && !(t.links || []).includes(x.id)).sort(sortTasks);
   sheet.querySelector('.panel').innerHTML = `
-    <div class="sheet-head"><button class="btn sm ghost" data-close>Sluiten</button>
-      <button class="btn sm ${t.done ? '' : 'primary'}" data-act="sheet-done">${t.done ? 'Terugzetten' : 'Afvinken'}</button></div>
+    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button>
+      <button class="btn ${t.done ? '' : 'primary'}" data-act="sheet-done">${t.done ? '↺ Terugzetten' : '✓ Afvinken'}</button></div>
     <label class="lbl" for="e-title">Taak</label>
     <textarea id="e-title" rows="2">${esc(t.title)}</textarea>
     <label class="lbl" for="e-notes">Uitleg</label>
@@ -402,20 +469,36 @@ async function act(a, el, e) {
     case 'filter-tag': e.stopPropagation();
       if (editing) closeSheet();
       if (location.hash.startsWith('#/tags') || location.hash.startsWith('#/lijsten')) { clearFilter(); filter.tags = [id]; location.hash = '#/taken'; return; }
-      if (el.classList.contains('tri')) { // groen → rood → uit
-        if (filter.tags.includes(id)) { filter.tags = filter.tags.filter(x => x !== id); filter.exc = [...filter.exc, id]; }
-        else if (filter.exc.includes(id)) filter.exc = filter.exc.filter(x => x !== id);
-        else filter.tags = [...filter.tags, id];
-      } else if (!filter.tags.includes(id)) { filter.exc = filter.exc.filter(x => x !== id); filter.tags = [...filter.tags, id]; } // tag op een taak: toevoegen
+      if (!filter.tags.includes(id)) { filter.exc = filter.exc.filter(x => x !== id); filter.tags = [...filter.tags, id]; } // tag op een taak: groen erbij
       render(); break;
     case 'when': filter.when = filter.when === el.dataset.v ? null : el.dataset.v; render(); break;
-    case 'prio-filter': { const n = +el.dataset.v; filter.prio = filter.prio.includes(n) ? filter.prio.filter(x => x !== n) : [...filter.prio, n].sort(); render(); } break;
-    case 'show-done': filter.showDone = !filter.showDone; render(); break;
-    case 'clear-filter': clearFilter(); render(); break;
+    case 'pop': openPop = openPop === el.dataset.v ? null : el.dataset.v; render(); break;
+    case 'pop-close': openPop = null; render(); break;
+    case 'pop-clear': { const persons = el.dataset.v === 'pers'; filter.tags = filter.tags.filter(x => isPerson(x) !== persons); filter.exc = filter.exc.filter(x => isPerson(x) !== persons); refresh(); } break;
+    case 'pick-when': filter.when = el.dataset.v || null; openPop = null; refresh(); break;
+    case 'prio-filter': { const n = +el.dataset.v; filter.prio = filter.prio.includes(n) ? filter.prio.filter(x => x !== n) : [...filter.prio, n].sort(); refresh(); } break;
+    case 'prio-default': filter.prio = [...PRIO_DEFAULT]; refresh(); break;
+    case 'tri-tag': // uit → groen → rood → uit
+      if (filter.tags.includes(id)) { filter.tags = filter.tags.filter(x => x !== id); filter.exc = [...filter.exc, id]; }
+      else if (filter.exc.includes(id)) filter.exc = filter.exc.filter(x => x !== id);
+      else filter.tags = [...filter.tags, id];
+      refresh(); break;
+    case 'fs-mode': filter.mode = el.dataset.v; refresh(); break;
+    case 'fs-save': saveFilterAsList(); break;
+    case 'filter-screen': openFilterScreen(); break;
+    case 'clear-filter': clearFilter(); refresh(); break;
+    case 'search': showSearch = !(showSearch || filter.q); if (!showSearch) filter.q = ''; render(); if (showSearch) $('#q')?.focus(); break;
     case 'select-mode': selecting = !selecting; selected.clear(); render(); break;
     case 'bulk': await bulk(el.dataset.v); break;
-    case 'save-list': openListEditor(null, { inc: [...filter.tags], exc: [...filter.exc], prio: [...filter.prio], when: filter.when,
-      name: filter.tags.length ? state.tags.get(filter.tags[0])?.name.replace(/^./, c => c.toUpperCase()) : '' }); break;
+    case 'add': openAdd(); break;
+    case 'cap-add': addFromCapture(); break;
+    case 'cap-skip': capSkip.add(id); previewCapture(); break;
+    case 'structure': await structureCapture(); break;
+    case 'rv-back': capReview = null; renderAdd(); break;
+    case 'rv-del': capReview.splice(+el.dataset.i, 1); if (!capReview.length) capReview = null; renderAdd(); break;
+    case 'rv-prio': { const r = capReview[+el.dataset.i]; r.prio = r.prio % 4 + 1; renderAdd(); } break;
+    case 'rv-untag': { const r = capReview[+el.dataset.i]; r.tags = r.tags.filter(g => g.name !== el.dataset.n); renderAdd(); } break;
+    case 'rv-add': addReviewed(); break;
     case 'new-list': openListEditor(null); break;
     case 'list-menu': openListEditor(el.dataset.id); break;
     case 'le-tag': { const d = draft; if (d.inc.includes(id)) { d.inc = d.inc.filter(x => x !== id); d.exc.push(id); }
@@ -493,30 +576,108 @@ function exportFile() {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-function addFromCapture() {
-  const ta = $('#cap'); const text = ta.value.trim(); if (!text) return;
-  // Meerdere regels = meerdere taken.
-  const lines = text.split(/\n+/).map(s => s.trim()).filter(Boolean);
-  let n = 0;
-  for (const line of lines) {
-    const p = parseQuick(line);
-    if (!p.title) continue;
-    const tagIds = p.tags.map(tg => store.ensureTag(tg.name, tg.kind));
-    store.addTask({ title: p.title, tagIds, prio: p.prio, due: p.due, source: line });
-    n++;
-  }
-  ta.value = '';
-  toast(n === 1 ? 'Taak toegevoegd' : `${n} taken toegevoegd`);
-}
+// Na een wijziging van de filter: scherm en (als het open staat) het filterscherm opnieuw tekenen.
+function refresh() { render(); if (!$('#filtersheet').hidden) renderFilterScreen(); }
 
+// ---------- taak toevoegen (onderblad met +) ----------
+let capText = '', capSkip = new Set(), capReview = null; // tekst die nog niet toegevoegd is, weggetikte herkende tags, voorstel van Claude
+const tagRef = (id) => state.tags.get(id);
+function openAdd() { capSkip = new Set(); capReview = null; renderAdd(); $('#addsheet').hidden = false; setTimeout(() => $('#cap')?.focus(), 60); }
+function closeAdd() { if ($('#cap')) capText = $('#cap').value; $('#addsheet').hidden = true; }
+function listTagIds() { const l = currentList(); return (l?.rule?.all || []).filter(id => state.tags.has(id)); }
+function renderAdd() {
+  const panel = $('#addsheet .panel');
+  if ($('#cap')) capText = $('#cap').value;
+  if (capReview) { renderReview(panel); return; }
+  const canAi = state.mode === 'demo' || state.mode === 'firebase';
+  panel.innerHTML = `
+    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button><button class="btn primary" data-act="cap-add">Toevoegen</button></div>
+    <label class="lbl" for="cap">Nieuwe taak</label>
+    <textarea id="cap" rows="3" placeholder="Dicteer of typ, bv. ‘Griet bellen over kerst #huis morgen P1’">${esc(capText)}</textarea>
+    <div id="cap-preview" class="cap-preview" hidden></div>
+    <p class="hint">#tag · @persoon · P1–P4 · morgen, vrijdag, 15/12 · elke regel wordt een taak. Bestaande tags herkent de app ook zonder # of @.</p>
+    ${canAi ? `<button class="btn ai" data-act="structure">✨ Structureer met Claude</button>
+    <p class="hint">Voor een langere, gedicteerde tekst: Claude maakt er taken van met datum, prioriteit en tags. Je ziet ze eerst na voor ze erbij komen.</p>` : ''}`;
+  previewCapture();
+}
+// Elke regel: snelle notatie + bestaande tags die als gewoon woord voorkomen (+ de groene tags van de open lijst).
+function parseCapture(text) {
+  const tags = [...state.tags.values()];
+  return text.split(/\n+/).map(s => s.trim()).filter(Boolean).map(line => {
+    const p = parseQuick(line);
+    const named = p.tags.map(t => t.name);
+    const auto = matchExistingTags(p.title, tags, named).map(t => t.id);
+    const extra = [...new Set([...auto, ...listTagIds()])].filter(id => !capSkip.has(id) && !named.includes(tagRef(id)?.name));
+    return { line, p, extra };
+  }).filter(x => x.p.title);
+}
 function previewCapture() {
   const box = $('#cap-preview'); if (!box) return;
-  const lines = $('#cap').value.split(/\n+/).map(s => s.trim()).filter(Boolean);
-  if (!lines.length) { box.hidden = true; return; }
-  box.innerHTML = lines.map(l => { const p = parseQuick(l); return `<div><b>${esc(p.title || '…')}</b>
-    ${p.prio < 4 ? `<span class="prio">P${p.prio}</span>` : ''}${p.due ? `<span class="due">${fmtDue(p.due)}</span>` : ''}
-    ${p.tags.map(t => `<span class="tag ${t.kind === 'persoon' ? 'per' : ''}">${t.kind === 'persoon' ? '@' : '#'}${esc(t.name)}${store.findTag(t.name) ? '' : ' (nieuw)'}</span>`).join('')}</div>`; }).join('');
+  const rows = parseCapture($('#cap').value);
+  if (!rows.length) { box.hidden = true; return; }
+  box.innerHTML = rows.map(({ p, extra }) => `<div><b>${esc(p.title)}</b>
+    <span class="prio" style="--pc:var(--p${p.prio})">P${p.prio}</span>${p.due ? `<span class="due">${fmtDue(p.due)}</span>` : ''}
+    ${p.tags.map(t => `<span class="tag ${t.kind === 'persoon' ? 'per' : ''}">${t.kind === 'persoon' ? '@' : '#'}${esc(t.name)}${store.findTag(t.name) ? '' : ' (nieuw)'}</span>`).join('')}
+    ${extra.map(id => `<button class="tag auto ${tagRef(id).kind === 'persoon' ? 'per' : ''}" data-act="cap-skip" data-id="${esc(id)}" aria-label="${esc(tagLabel(id))} niet toevoegen">${esc(tagLabel(id))} ✕</button>`).join('')}</div>`).join('');
   box.hidden = false;
+}
+function addFromCapture() {
+  const rows = parseCapture($('#cap')?.value || '');
+  if (!rows.length) { toast('Typ of dicteer eerst een taak.'); $('#cap')?.focus(); return; }
+  for (const { line, p, extra } of rows) {
+    const tagIds = [...new Set([...p.tags.map(tg => store.ensureTag(tg.name, tg.kind)), ...extra])];
+    store.addTask({ title: p.title, tagIds, prio: p.prio, due: p.due, source: line });
+  }
+  capText = ''; $('#addsheet').hidden = true;
+  toast(rows.length === 1 ? 'Taak toegevoegd' : `${rows.length} taken toegevoegd`);
+}
+
+// ---------- structureren met Claude ----------
+function structError(err) {
+  const code = String(err?.code || '').replace('functions/', '');
+  if (!navigator.onLine || code === 'unavailable') return 'Geen verbinding. Gewoon Toevoegen werkt wel.';
+  if (code === 'not-found') return 'De Claude-functie is nog niet geïnstalleerd.';
+  if (code === 'permission-denied' || code === 'unauthenticated') return 'Claude mag enkel voor jouw account werken.';
+  if (code === 'deadline-exceeded') return 'Claude antwoordde niet op tijd. Probeer nog eens.';
+  return 'Structureren lukte niet: ' + (err?.message || err);
+}
+async function structureCapture() {
+  const text = ($('#cap')?.value || '').trim();
+  if (!text) { toast('Typ of dicteer eerst iets.'); $('#cap')?.focus(); return; }
+  capText = text;
+  const btn = $('#addsheet [data-act="structure"]'); if (btn) { btn.disabled = true; btn.textContent = '✨ Claude leest mee…'; }
+  try {
+    const tasks = await store.structure(text, [...state.tags.values()].map(t => ({ name: t.name, kind: t.kind })));
+    if ($('#addsheet').hidden) return;
+    if (!tasks.length) { toast('Claude vond geen taken in deze tekst.'); renderAdd(); return; }
+    const listTags = listTagIds().map(id => ({ name: tagRef(id).name, kind: tagRef(id).kind, isNew: false }));
+    capReview = tasks.map(t => ({ ...t, tags: [...t.tags, ...listTags.filter(g => !t.tags.some(x => x.name === g.name))] }));
+    renderAdd();
+  } catch (err) { console.warn(err); toast(structError(err)); renderAdd(); }
+}
+function renderReview(panel) {
+  const n = capReview.length;
+  panel.innerHTML = `
+    <div class="sheet-head"><button class="btn" data-act="rv-back">‹ Tekst</button><button class="btn primary" data-act="rv-add">Voeg ${n} toe</button></div>
+    <h1>Voorstel van Claude</h1>
+    <p class="muted small">Pas aan waar nodig. Tik op P om de prioriteit te wijzigen, op ✕ om iets weg te halen.</p>
+    ${capReview.map((t, i) => `<div class="rv">
+      <div class="row"><textarea class="rv-title" data-i="${i}" rows="1" aria-label="Taak ${i + 1}">${esc(t.title)}</textarea>
+        <button class="btn sm ghost" data-act="rv-del" data-i="${i}" aria-label="Taak weghalen">✕</button></div>
+      ${t.notes ? `<p class="muted small rv-notes">${esc(t.notes)}</p>` : ''}
+      <div class="tm"><button class="chip prio-chip" style="--pc:var(--p${t.prio})" data-act="rv-prio" data-i="${i}" aria-label="Prioriteit P${t.prio}, tik om te wijzigen">P${t.prio}</button>
+        <input type="date" class="rv-due" data-i="${i}" value="${esc(t.due || '')}" aria-label="Datum">
+        ${t.tags.map(g => `<button class="tag ${g.kind === 'persoon' ? 'per' : ''}" data-act="rv-untag" data-i="${i}" data-n="${esc(g.name)}">${g.kind === 'persoon' ? '@' : '#'}${esc(g.name)}${g.isNew && !store.findTag(g.name) ? ' (nieuw)' : ''} ✕</button>`).join('')}</div>
+    </div>`).join('')}`;
+}
+function addReviewed() {
+  const items = capReview.filter(t => t.title.trim());
+  for (const t of items) {
+    const tagIds = [...new Set(t.tags.map(g => store.ensureTag(g.name, g.kind === 'persoon' ? 'persoon' : g.kind || 'onderwerp')))];
+    store.addTask({ title: t.title.trim(), notes: t.notes || '', tagIds, prio: t.prio, due: t.due || null, source: 'claude: ' + capText.slice(0, 500) });
+  }
+  capReview = null; capText = ''; $('#addsheet').hidden = true;
+  toast(items.length === 1 ? 'Taak toegevoegd' : `${items.length} taken toegevoegd`);
 }
 
 // ---------- diagnose en fouten ----------
@@ -541,43 +702,50 @@ function render() {
   if (!state.user) { setTab(''); viewLogin(); return; }
   const h = location.hash || '#/taken';
   const keepFocus = document.activeElement?.id === 'q' ? $('#q').selectionStart : null;
-  const capText = $('#cap')?.value;
+  document.body.dataset.screen = h.startsWith('#/lijst/') ? 'lijst' : h.startsWith('#/lijsten') ? 'lijsten' : h.startsWith('#/tags') ? 'tags' : h.startsWith('#/meer') ? 'meer' : 'taken';
+  $('.top [data-act="select-mode"]')?.classList.toggle('on', selecting);
+  $('.top [data-act="search"]')?.classList.toggle('on', showSearch || !!filter.q);
   if (h.startsWith('#/lijst/')) { setTab('lijsten'); const lid = h.slice(8); if (!state.lists.has(lid)) { location.hash = '#/lijsten'; return; } viewTasks(lid);
     main.insertAdjacentHTML('afterbegin', `<div class="crumb"><a href="#/lijsten">‹ Lijsten</a><button class="btn sm ghost" data-act="list-menu" data-id="${esc(lid)}">Aanpassen</button></div>`); }
   else if (h.startsWith('#/lijsten')) { setTab('lijsten'); viewLists(); }
   else if (h.startsWith('#/tags')) { setTab('tags'); viewTags(); }
   else if (h.startsWith('#/meer')) { setTab('meer'); viewMore(); }
   else { setTab('taken'); viewTasks(null); }
-  if (capText && $('#cap')) { $('#cap').value = capText; previewCapture(); }
   if (keepFocus !== null && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(keepFocus, keepFocus); }
 }
 
 let lastHash = location.hash;
 window.addEventListener('hashchange', () => {
-  if (location.hash !== lastHash) { clearFilter(); selecting = false; selected.clear(); }
-  $('#dialog').hidden = true; $('#listsheet').hidden = true; draft = null; if (editing) { saveSheetText(); editing = null; } $('#sheet').hidden = true;
+  if (location.hash !== lastHash) { clearFilter(); selecting = false; selected.clear(); showSearch = false; }
+  openPop = null; $('#dialog').hidden = true; $('#listsheet').hidden = true; $('#filtersheet').hidden = true; if (!$('#addsheet').hidden) closeAdd();
+  draft = null; if (editing) { saveSheetText(); editing = null; } $('#sheet').hidden = true;
   lastHash = location.hash; render(); window.scrollTo(0, 0);
 });
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-close]')) { const o = e.target.closest('.overlay'); if (o?.id === 'sheet') closeSheet(); else if (o) o.hidden = true; return; }
-  if (e.target.classList?.contains('overlay') && e.target.id === 'sheet') { closeSheet(); return; }
+  const closeOverlay = (o) => { if (o.id === 'sheet') closeSheet(); else if (o.id === 'addsheet') closeAdd(); else { o.hidden = true; if (o.id === 'filtersheet') render(); } };
+  if (e.target.closest('[data-close]')) { const o = e.target.closest('.overlay'); if (o) closeOverlay(o); return; }
+  if (e.target.classList?.contains('overlay') && ['sheet', 'addsheet', 'filtersheet'].includes(e.target.id)) { closeOverlay(e.target); return; }
+  if (openPop && !e.target.closest('.pop, .dd')) { openPop = null; render(); if (!e.target.closest('[data-act]')) return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.tagName === 'A') return;
   e.preventDefault();
   act(el.dataset.act, el, e).catch(showError);
 });
-document.addEventListener('submit', (e) => { if (e.target.id === 'capture') { e.preventDefault(); addFromCapture(); } });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { filter.q = e.target.value; $('#list').innerHTML = groupedList((location.hash.startsWith('#/lijst/') ? [...state.tasks.values()].filter(t => matchRule(t, state.lists.get(location.hash.slice(8))?.rule || {})) : [...state.tasks.values()]).filter(matchFilter)); }
+  if (e.target.id === 'q') { filter.q = e.target.value; $('#list').innerHTML = groupedList(poolFor(currentList()).filter(matchFilter)); }
   if (e.target.id === 'cap') previewCapture();
+  if (e.target.id === 'fs-name') fsName = e.target.value;
+  if (e.target.classList.contains('rv-title')) capReview[+e.target.dataset.i].title = e.target.value;
   if (e.target.id === 'e-link') linkSearch(e.target.value);
 });
 document.addEventListener('change', (e) => {
+  if (e.target.classList.contains('rv-due')) capReview[+e.target.dataset.i].due = e.target.value || null;
   if (e.target.id === 'e-due' && editing) { saveSheetText(); store.updateTask(editing, { due: e.target.value || null }); openTask(editing); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'cap' && !e.shiftKey && !e.target.value.includes('\n')) { e.preventDefault(); addFromCapture(); }
-  if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); $('#dialog').hidden = true; $('#listsheet').hidden = true; }
+  if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); if (!$('#addsheet').hidden) closeAdd(); if (openPop) { openPop = null; render(); }
+    $('#dialog').hidden = true; $('#listsheet').hidden = true; if (!$('#filtersheet').hidden) { $('#filtersheet').hidden = true; render(); } }
 });
 
 store.onChange(() => {
@@ -585,6 +753,7 @@ store.onChange(() => {
   if (editing && !$('#sheet').hidden) return; // fiche niet onder de vingers vernieuwen
   if (draft && !$('#listsheet').hidden) { renderListEditor(); return; }
   render();
+  if (!$('#filtersheet').hidden) renderFilterScreen();
 });
 
 // ---------- service worker ----------
