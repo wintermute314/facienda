@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.2.1';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
