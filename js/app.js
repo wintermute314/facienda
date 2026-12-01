@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.3.1';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -385,16 +385,50 @@ function openTask(id) {
       <input type="date" id="e-due" value="${esc(t.due || '')}">
       <button class="chip ${!t.due ? 'on' : ''}" data-act="set-due" data-v="">Geen</button>
     </div>
-    <span class="lbl">Tags</span>
-    <div class="filters">${(t.tagIds || []).map(tid => `<button class="tag ${state.tags.get(tid)?.kind === 'persoon' ? 'per' : ''}" data-act="untag" data-id="${esc(tid)}">${esc(tagLabel(tid))} ✕</button>`).join('')}</div>
-    <div class="row"><input id="e-tag" list="taglist" placeholder="#tag of @persoon toevoegen" autocomplete="off"><button class="btn sm" data-act="add-tag">Toevoegen</button></div>
-    <datalist id="taglist">${[...state.tags.values()].map(x => `<option value="${esc(tagLabel(x.id))}">`).join('')}</datalist>
+    ${tagPicker(t, false)}
+    ${tagPicker(t, true)}
     <span class="lbl">Gekoppelde taken</span>
     ${(t.links || []).filter(l => state.tasks.has(l)).map(l => `<div class="linkrow"><button class="linkto" data-act="open" data-id="${esc(l)}">${esc(state.tasks.get(l).title)}</button><button class="btn sm ghost" data-act="unlink" data-id="${esc(l)}" aria-label="Ontkoppelen">✕</button></div>`).join('') || '<p class="muted small">Geen.</p>'}
     ${others.length ? `<input id="e-link" type="search" placeholder="Zoek een taak om te koppelen" autocomplete="off"><div id="e-link-res" class="linkres"></div>` : ''}
     <div class="actions col"><button class="btn danger" data-act="delete-task">Taak verwijderen</button></div>`;
   sheet.hidden = false;
 }
+// Tags of personen op de fiche: wat er al op staat (✕ haalt weg), suggesties om met één tik toe te voegen,
+// en een zoekveld dat ook een nieuwe tag of persoon kan maken.
+function tagPicker(t, persons) {
+  const on = (t.tagIds || []).filter(id => state.tags.has(id) && isPerson(id) === persons);
+  const k = persons ? 'per' : 'tag';
+  return `<span class="lbl">${persons ? '👤 Personen' : '🏷 Tags'}</span>
+    <div class="filters">${on.map(tid => `<button class="tag ${persons ? 'per' : ''}" data-act="untag" data-id="${esc(tid)}" aria-label="${esc(tagLabel(tid))} weghalen">${esc(tagLabel(tid))} ✕</button>`).join('')
+      || `<span class="muted small">${persons ? 'Nog geen personen.' : 'Nog geen tags.'}</span>`}</div>
+    <div class="filters sugg" id="sugg-${k}">${suggHtml(t, persons, '')}</div>
+    <div class="row"><input class="e-tag" id="e-${k}" data-kind="${k}" placeholder="${persons ? 'Zoek of maak een persoon' : 'Zoek of maak een tag'}" autocomplete="off" enterkeyhint="done">
+      <button class="btn sm" data-act="add-tag" data-kind="${k}">+ Nieuw</button></div>`;
+}
+function tagSuggestions(t, persons, q) {
+  q = q.trim().toLowerCase().replace(/^[#@]/, '');
+  const use = id => openTasks().filter(x => (x.tagIds || []).includes(id)).length;
+  return [...state.tags.values()].filter(g => (g.kind === 'persoon') === persons && !(t.tagIds || []).includes(g.id) && (!q || g.name.includes(q)))
+    .sort((a, b) => (q ? a.name.startsWith(q) ? -1 : b.name.startsWith(q) ? 1 : 0 : 0) || use(b.id) - use(a.id) || a.name.localeCompare(b.name));
+}
+function suggHtml(t, persons, q) {
+  const list = tagSuggestions(t, persons, q), max = q ? 12 : 8;
+  return list.slice(0, max).map(g => `<button class="tag add ${persons ? 'per' : ''}" data-act="tag-on" data-id="${esc(g.id)}">+ ${esc(tagLabel(g.id))}</button>`).join('')
+    + (list.length > max ? `<span class="muted small">en nog ${list.length - max}, typ om te zoeken</span>` : '')
+    + (q.trim() && !list.length ? `<span class="muted small">Nog niet bestaand: tik op “+ Nieuw”.</span>` : '');
+}
+function addTagToTask(tid) { const t = state.tasks.get(editing); if (!t || !tid) return; saveSheetText();
+  store.updateTask(editing, { tagIds: [...new Set([...(t.tagIds || []), tid])] }); openTask(editing); }
+function addTagFromField(kind) {
+  const inp = $('#e-' + kind); const raw = (inp?.value || '').trim(); if (!raw) { inp?.focus(); return; }
+  const t = state.tasks.get(editing); const persons = kind === 'per';
+  const exact = tagSuggestions(t, persons, raw).find(g => g.name === raw.toLowerCase().replace(/^[#@]/, ''));
+  const name = raw.replace(/^[#@]/, '').trim().toLowerCase().replace(/\s+/g, '-');
+  const existed = exact || store.findTag(name);
+  addTagToTask(existed ? existed.id : store.ensureTag(name, persons ? 'persoon' : 'onderwerp'));
+  toast(existed ? 'Toegevoegd' : (persons ? 'Nieuwe persoon @' : 'Nieuwe tag #') + name);
+}
+
 // Zoeken naar een taak om te koppelen: elk woord dat je typt moet ergens in de taak voorkomen (titel, uitleg of tags).
 function linkSearch(q) {
   const box = $('#e-link-res'); if (!box || !editing) return;
@@ -523,8 +557,8 @@ async function act(a, el, e) {
     case 'set-prio': saveSheetText(); store.updateTask(editing, { prio: +el.dataset.v }); openTask(editing); break;
     case 'set-due': saveSheetText(); store.updateTask(editing, { due: el.dataset.v || null }); openTask(editing); break;
     case 'untag': saveSheetText(); store.updateTask(editing, { tagIds: state.tasks.get(editing).tagIds.filter(x => x !== id) }); openTask(editing); break;
-    case 'add-tag': { saveSheetText(); const tid = tagFromInput($('#e-tag').value); if (tid) { const t = state.tasks.get(editing);
-      store.updateTask(editing, { tagIds: [...new Set([...(t.tagIds || []), tid])] }); } openTask(editing); } break;
+    case 'add-tag': addTagFromField(el.dataset.kind); break;
+    case 'tag-on': addTagToTask(id); break;
     case 'link': saveSheetText(); store.linkTasks(editing, id, true); openTask(editing); toast('Gekoppeld'); break;
     case 'unlink': saveSheetText(); store.linkTasks(editing, id, false); openTask(editing); break;
     case 'delete-task': {
@@ -737,6 +771,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'fs-name') fsName = e.target.value;
   if (e.target.classList.contains('rv-title')) capReview[+e.target.dataset.i].title = e.target.value;
   if (e.target.id === 'e-link') linkSearch(e.target.value);
+  if (e.target.classList.contains('e-tag') && editing) { const k = e.target.dataset.kind; $('#sugg-' + k).innerHTML = suggHtml(state.tasks.get(editing), k === 'per', e.target.value); }
 });
 document.addEventListener('change', (e) => {
   if (e.target.classList.contains('rv-due')) capReview[+e.target.dataset.i].due = e.target.value || null;
@@ -744,6 +779,9 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'cap' && !e.shiftKey && !e.target.value.includes('\n')) { e.preventDefault(); addFromCapture(); }
+  if (e.key === 'Enter' && e.target.classList?.contains('e-tag')) { e.preventDefault();
+    const k = e.target.dataset.kind, hits = tagSuggestions(state.tasks.get(editing), k === 'per', e.target.value);
+    if (hits.length === 1 && e.target.value.trim()) addTagToTask(hits[0].id); else addTagFromField(k); }
   if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); if (!$('#addsheet').hidden) closeAdd(); if (openPop) { openPop = null; render(); }
     $('#dialog').hidden = true; $('#listsheet').hidden = true; if (!$('#filtersheet').hidden) { $('#filtersheet').hidden = true; render(); } }
 });
