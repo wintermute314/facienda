@@ -1,6 +1,9 @@
 // Snelle notatie herkennen in een ingevoerde zin: #tag, @persoon, P1-P4 (ook "prioriteit 1"), "dringend", datums.
 // Pure functies zonder afhankelijkheden, zodat ze ook in Node getest kunnen worden.
 
+// Een nieuwe taak zonder aangegeven prioriteit krijgt P3. P4 is voor 'ooit eens' en staat standaard uit de filter.
+export const DEFAULT_PRIO = 3;
+
 export const WEEKDAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
 
 export function isoDate(d) {
@@ -16,7 +19,7 @@ export function parseQuick(text, today = new Date()) {
     tags.push({ name: name.toLowerCase(), kind: sign === '@' ? 'persoon' : 'onderwerp' });
     return pre;
   });
-  let prio = 4;
+  let prio = DEFAULT_PRIO;
   // P1-P4, ook zoals dicteren het kan schrijven: "p1", "P 1", "prioriteit 1", "prioriteit één". Oude notatie !1-!4 werkt nog stil.
   const NUM = { 'een': 1, 'één': 1, 'twee': 2, 'drie': 3, 'vier': 4 };
   const prioRe = /(^|[\s,;])(?:p\s?([1-4])|prioriteit\s+([1-4]|één|een|twee|drie|vier)|!([1-4]))(?=[\s,.;:]|$)/i;

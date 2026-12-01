@@ -2,7 +2,7 @@
 // - Firestore (met Google-login en offline-kopie op het toestel)
 // - demo (voorbeeldtaken in localStorage, zolang er geen Firebase-config is)
 import { firebaseConfig } from './config.js';
-import { addDays } from './parse.js';
+import { addDays, DEFAULT_PRIO } from './parse.js';
 
 export const SCHEMA_VERSION = '1.0';
 export const state = { tasks: new Map(), tags: new Map(), lists: new Map(), user: null, mode: firebaseConfig ? 'firebase' : 'demo', ready: false };
@@ -121,7 +121,7 @@ async function write(ops) {
 
 export function addTask(t) {
   const id = newId();
-  write([{ coll: 'tasks', id, op: 'set', data: { title: t.title, notes: t.notes || '', tagIds: t.tagIds || [], prio: t.prio || 4, due: t.due || null,
+  write([{ coll: 'tasks', id, op: 'set', data: { title: t.title, notes: t.notes || '', tagIds: t.tagIds || [], prio: t.prio || DEFAULT_PRIO, due: t.due || null,
     done: false, doneAt: null, links: [], source: t.source || '', schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() } }]);
   return id;
 }

@@ -21,7 +21,7 @@ moet kopiëren of verplaatsen. Daarnaast kan je **taken aan elkaar koppelen** ("
 | `title` | string | Korte omschrijving, verplicht |
 | `notes` | string | Meer uitleg, mag leeg |
 | `tagIds` | string[] | Tags van deze taak |
-| `prio` | 1–4 | 1 = dringend, 4 = gewoon (standaard) |
+| `prio` | 1–4 | P1 = dringend … P4 = ooit eens. Nieuwe taken krijgen P3. |
 | `due` | `"JJJJ-MM-DD"` of `null` | Einddatum |
 | `done` | boolean | Afgevinkt |
 | `doneAt` | timestamp of `null` | Wanneer afgevinkt |
