@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.2';
+export const APP_VERSION = '0.3.3';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -382,7 +382,7 @@ function openTask(id) {
     <div class="filters">
       <button class="chip ${t.due === today() ? 'on' : ''}" data-act="set-due" data-v="${today()}">Vandaag</button>
       <button class="chip ${t.due === addDays(new Date(), 1) ? 'on' : ''}" data-act="set-due" data-v="${addDays(new Date(), 1)}">Morgen</button>
-      <input type="date" id="e-due" value="${esc(t.due || '')}">
+      ${dateChip('id="e-due"', t.due && t.due !== today() && t.due !== addDays(new Date(), 1) ? t.due : '', 'Andere datum')}
       <button class="chip ${!t.due ? 'on' : ''}" data-act="set-due" data-v="">Geen</button>
     </div>
     ${tagPicker(t, false)}
@@ -427,6 +427,13 @@ function addTagFromField(kind) {
   const existed = exact || store.findTag(name);
   addTagToTask(existed ? existed.id : store.ensureTag(name, persons ? 'persoon' : 'onderwerp'));
   toast(existed ? 'Toegevoegd' : (persons ? 'Nieuwe persoon @' : 'Nieuwe tag #') + name);
+}
+
+// Datumknop met kalendericoon en leesbare datum. Het echte datumveld ligt onzichtbaar over de knop,
+// zodat een tik de datumkiezer van de telefoon opent.
+function dateChip(attrs, value, empty) {
+  return `<label class="chip datechip ${value ? 'on' : ''}"><span aria-hidden="true">📅 ${value ? fmtDue(value) : empty}</span>
+    <input type="date" ${attrs} value="${esc(value)}" aria-label="Datum kiezen"></label>`;
 }
 
 // Zoeken naar een taak om te koppelen: elk woord dat je typt moet ergens in de taak voorkomen (titel, uitleg of tags).
@@ -700,7 +707,7 @@ function renderReview(panel) {
         <button class="btn sm ghost" data-act="rv-del" data-i="${i}" aria-label="Taak weghalen">✕</button></div>
       ${t.notes ? `<p class="muted small rv-notes">${esc(t.notes)}</p>` : ''}
       <div class="tm"><button class="chip prio-chip" style="--pc:var(--p${t.prio})" data-act="rv-prio" data-i="${i}" aria-label="Prioriteit P${t.prio}, tik om te wijzigen">P${t.prio}</button>
-        <input type="date" class="rv-due" data-i="${i}" value="${esc(t.due || '')}" aria-label="Datum">
+        ${dateChip(`class="rv-due" data-i="${i}"`, t.due || '', 'Geen datum')}
         ${t.tags.map(g => `<button class="tag ${g.kind === 'persoon' ? 'per' : ''}" data-act="rv-untag" data-i="${i}" data-n="${esc(g.name)}">${g.kind === 'persoon' ? '@' : '#'}${esc(g.name)}${g.isNew && !store.findTag(g.name) ? ' (nieuw)' : ''} ✕</button>`).join('')}</div>
     </div>`).join('')}`;
 }
@@ -756,6 +763,7 @@ window.addEventListener('hashchange', () => {
   lastHash = location.hash; render(); window.scrollTo(0, 0);
 });
 document.addEventListener('click', (e) => {
+  const dc = e.target.closest('.datechip'); if (dc) { const inp = dc.querySelector('input'); try { inp.showPicker(); e.preventDefault(); } catch (err) {} return; }
   const closeOverlay = (o) => { if (o.id === 'sheet') closeSheet(); else if (o.id === 'addsheet') closeAdd(); else { o.hidden = true; if (o.id === 'filtersheet') render(); } };
   if (e.target.closest('[data-close]')) { const o = e.target.closest('.overlay'); if (o) closeOverlay(o); return; }
   if (e.target.classList?.contains('overlay') && ['sheet', 'addsheet', 'filtersheet'].includes(e.target.id)) { closeOverlay(e.target); return; }
@@ -774,7 +782,7 @@ document.addEventListener('input', (e) => {
   if (e.target.classList.contains('e-tag') && editing) { const k = e.target.dataset.kind; $('#sugg-' + k).innerHTML = suggHtml(state.tasks.get(editing), k === 'per', e.target.value); }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.classList.contains('rv-due')) capReview[+e.target.dataset.i].due = e.target.value || null;
+  if (e.target.classList.contains('rv-due')) { capReview[+e.target.dataset.i].due = e.target.value || null; renderAdd(); }
   if (e.target.id === 'e-due' && editing) { saveSheetText(); store.updateTask(editing, { due: e.target.value || null }); openTask(editing); }
 });
 document.addEventListener('keydown', (e) => {

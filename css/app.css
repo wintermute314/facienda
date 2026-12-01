@@ -139,7 +139,6 @@ div.slim { cursor: default; }
 .rv-notes { margin: 0 2px; }
 .rv .tm { font-size: .8rem; }
 .prio-chip { color: var(--pc); border: 2px solid var(--pc); min-height: 36px; }
-.rv-due { width: auto; min-height: 36px; padding: 2px 8px; border-radius: 999px; font-size: .8rem; }
 
 /* filters */
 .filters { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -147,7 +146,9 @@ div.slim { cursor: default; }
 .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chip.tagchip { background: var(--tagbg); color: var(--tagink); border-color: transparent; }
 .chip.tagchip.on { background: var(--ink); color: var(--bg); }
-.chip input[type="date"], .filters input[type="date"] { width: auto; min-height: 40px; padding: 4px 10px; border-radius: 999px; font-size: .8rem; }
+.datechip { position: relative; display: inline-flex; align-items: center; overflow: hidden; }
+.datechip input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.rv .datechip { min-height: 36px; }
 .bulk { background: var(--soft); border-radius: var(--r); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 
 /* taken */
