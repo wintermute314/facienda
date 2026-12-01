@@ -12,6 +12,7 @@ writeFileSync(join(dir, 'package.json'), '{"private":true}');
 writeFileSync(join(dir, 'entry.js'), `
 export { initializeApp } from 'firebase/app';
 export { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, setPersistence, indexedDBLocalPersistence } from 'firebase/auth';
+export { getFunctions, httpsCallable } from 'firebase/functions';
 export { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
 `);
 execSync(`npm i firebase@${version} esbuild@0.25.0 --silent`, { cwd: dir, stdio: 'inherit' });

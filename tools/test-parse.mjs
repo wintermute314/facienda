@@ -1,6 +1,6 @@
 // Test voor de snelle notatie: node tools/test-parse.mjs
 import assert from 'node:assert/strict';
-import { parseQuick } from '../js/parse.js';
+import { parseQuick, matchExistingTags } from '../js/parse.js';
 
 const thu = new Date(2026, 10, 26); // donderdag 26 november 2026
 const cases = [
@@ -25,4 +25,11 @@ for (const [input, want] of cases) {
   assert.deepEqual(got.tags.map(t => t.name), want.tags, input);
 }
 assert.equal(parseQuick('@griet bellen', thu).tags[0].kind, 'persoon');
-console.log(`OK: ${cases.length + 1} gevallen`);
+const known = [{ name: 'griet', kind: 'persoon' }, { name: 'offertes', kind: 'onderwerp' }, { name: 'bellen', kind: 'soort' }, { name: 'huis', kind: 'onderwerp' }, { name: 'ai', kind: 'onderwerp' }];
+const names = (text, skip) => matchExistingTags(text, known, skip).map(t => t.name);
+assert.deepEqual(names('Kerstmenu kiezen met Griet'), ['griet']);
+assert.deepEqual(names('offerte nakijken en Ives bellen'), ['offertes', 'bellen']);
+assert.deepEqual(names('huizen bekijken, ai uitproberen'), []);
+assert.deepEqual(names('griet bellen', ['griet']), ['bellen']);
+assert.deepEqual(names('grietje bellen'), ['bellen']);
+console.log(`OK: ${cases.length + 6} gevallen`);
