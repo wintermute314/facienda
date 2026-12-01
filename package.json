@@ -1,0 +1,1 @@
+{"name":"facienda","private":true,"type":"module","scripts":{"test":"node tools/test-parse.mjs"}}
