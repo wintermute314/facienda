@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.3.2';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -168,9 +168,9 @@ function tagSummary(persons) {
 // Uitklapmenu onder de filterbalk.
 function popMenu(key, pool) {
   if (key === 'when') return `<div class="pop" role="menu"><div class="hint">Eén keuze</div>
-    ${WHEN_OPTS.map(([v, l]) => `<button class="opt ${(filter.when || '') === v ? 'sel' : ''}" data-act="pick-when" data-v="${v}"><span class="rd"></span>${l}</button>`).join('')}</div>`;
+    ${WHEN_OPTS.map(([v, l]) => `<button class="opt ${(filter.when || '') === v ? 'chosen' : ''}" data-act="pick-when" data-v="${v}"><span class="rd"></span>${l}</button>`).join('')}</div>`;
   if (key === 'prio') return `<div class="pop" role="menu"><div class="hint">Meerdere keuzes</div>
-    ${[1, 2, 3, 4].map(n => `<button class="opt ${filter.prio.includes(n) ? 'sel' : ''}" data-act="prio-filter" data-v="${n}" aria-pressed="${filter.prio.includes(n)}">
+    ${[1, 2, 3, 4].map(n => `<button class="opt ${filter.prio.includes(n) ? 'chosen' : ''}" data-act="prio-filter" data-v="${n}" aria-pressed="${filter.prio.includes(n)}">
       <span class="bx ${filter.prio.includes(n) ? 'on' : ''}">${filter.prio.includes(n) ? '✓' : ''}</span><b style="color:var(--p${n})">P${n}</b>&nbsp;${PRIO_NAMES[n]}</button>`).join('')}
     <div class="popfoot"><button class="btn sm ghost" data-act="prio-default">Standaard P1–P3</button><button class="btn sm primary" data-act="pop-close">Klaar</button></div></div>`;
   const persons = key === 'pers';
@@ -179,7 +179,7 @@ function popMenu(key, pool) {
     .sort((a, b) => a.name.localeCompare(b.name)).map(t => t.id);
   return `<div class="pop" role="menu"><div class="hint">Meerdere keuzes · tik: groen erin, nog eens: rood eruit</div>
     ${ids.map(id => { const st = filter.tags.includes(id) ? 'inc' : filter.exc.includes(id) ? 'exc' : '';
-      return `<button class="opt ${st ? 'sel' : ''}" data-act="tri-tag" data-id="${esc(id)}" aria-label="${esc(tagLabel(id))}: ${st === 'inc' ? 'opgenomen' : st === 'exc' ? 'uitgesloten' : 'niet gekozen'}">
+      return `<button class="opt ${st ? 'chosen' : ''}" data-act="tri-tag" data-id="${esc(id)}" aria-label="${esc(tagLabel(id))}: ${st === 'inc' ? 'opgenomen' : st === 'exc' ? 'uitgesloten' : 'niet gekozen'}">
         <span class="bx ${st}">${st === 'inc' ? '✓' : st === 'exc' ? '✕' : ''}</span><span class="grow ${st === 'exc' ? 'strike' : ''}">${esc(tagLabel(id))}</span><span class="cnt">${count(id)}</span></button>`; }).join('')
       || `<p class="muted small">${persons ? 'Nog geen personen. Typ @naam in een taak.' : 'Nog geen tags.'}</p>`}
     <div class="popfoot"><button class="btn sm ghost" data-act="pop-clear" data-v="${key}">Wissen</button><button class="btn sm primary" data-act="pop-close">Klaar</button></div></div>`;
