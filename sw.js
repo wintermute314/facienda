@@ -1,5 +1,5 @@
 // Service worker: app-schil offline beschikbaar. De taken zelf staan in Firestore (met eigen offline-kopie), niet in deze cache.
-const CACHE = 'facienda-v0.3.8';
+const CACHE = 'facienda-v0.3.10';
 const FONTS = 'facienda-fonts';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',

@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.8';
+export const APP_VERSION = '0.3.10';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -549,6 +549,7 @@ async function act(a, el, e) {
     case 'add': openAdd(); break;
     case 'cap-add': addFromCapture(); break;
     case 'cap-skip': capSkip.add(id); previewCapture(); break;
+    case 'cap-restore': $('#cap').value = capDraft; el.remove(); previewCapture(); $('#cap').focus(); break;
     case 'structure': await structureCapture(); break;
     case 'rv-back': capReview = null; renderAdd(); break;
     case 'rv-del': capReview.splice(+el.dataset.i, 1); if (!capReview.length) capReview = null; renderAdd(); break;
@@ -637,10 +638,12 @@ function exportFile() {
 function refresh() { render(); if (!$('#filtersheet').hidden) renderFilterScreen(); }
 
 // ---------- taak toevoegen (onderblad met +) ----------
-let capText = '', capSkip = new Set(), capReview = null; // tekst die nog niet toegevoegd is, weggetikte herkende tags, voorstel van Claude
+let capText = '', capSkip = new Set(), capReview = null; // tekst in het invoerveld, weggetikte herkende tags, voorstel van Claude
+let capDraft = ''; // tekst die je wegdeed zonder toe te voegen: terug te halen met een knop
 const tagRef = (id) => state.tags.get(id);
-function openAdd() { capSkip = new Set(); capReview = null; renderAdd(); $('#addsheet').hidden = false; setTimeout(() => $('#cap')?.focus(), 60); }
-function closeAdd() { if ($('#cap')) capText = $('#cap').value; $('#addsheet').hidden = true; }
+// Een nieuwe taak begint altijd met een leeg veld. (Vroeger las renderAdd de tekst uit het verborgen oude veld terug.)
+function openAdd() { capSkip = new Set(); capReview = null; capText = ''; if ($('#cap')) $('#cap').value = ''; renderAdd(); $('#addsheet').hidden = false; setTimeout(() => $('#cap')?.focus(), 60); }
+function closeAdd() { const v = ($('#cap')?.value || capText).trim(); if (v) capDraft = v; $('#addsheet').hidden = true; }
 function listTagIds() { const l = currentList(); return (l?.rule?.all || []).filter(id => state.tags.has(id)); }
 function renderAdd() {
   const panel = $('#addsheet .panel');
@@ -651,6 +654,7 @@ function renderAdd() {
     <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button><button class="btn primary" data-act="cap-add">Toevoegen</button></div>
     <label class="lbl" for="cap">Nieuwe taak</label>
     <textarea id="cap" rows="3" placeholder="Dicteer of typ, bv. ‘Griet bellen over kerst #huis morgen P1’">${esc(capText)}</textarea>
+    ${!capText && capDraft ? `<button class="btn sm ghost" data-act="cap-restore">↺ Vorige tekst terugzetten</button>` : ''}
     <div id="cap-preview" class="cap-preview" hidden></div>
     <p class="hint">#tag · @persoon · P1–P4 · morgen, vrijdag, 15/12 · elke regel wordt een taak. Bestaande tags herkent de app ook zonder # of @.</p>
     ${canAi ? `<button class="btn ai" data-act="structure">✨ Structureer met Claude</button>
@@ -685,7 +689,7 @@ function addFromCapture() {
     const tagIds = [...new Set([...p.tags.map(tg => store.ensureTag(tg.name, tg.kind)), ...extra])];
     store.addTask({ title: p.title, tagIds, prio: p.prio, due: p.due, source: line });
   }
-  capText = ''; $('#addsheet').hidden = true;
+  capText = ''; capDraft = ''; $('#cap').value = ''; $('#addsheet').hidden = true;
   toast(rows.length === 1 ? 'Taak toegevoegd' : `${rows.length} taken toegevoegd`);
 }
 
@@ -733,7 +737,7 @@ function addReviewed() {
     const tagIds = [...new Set(t.tags.map(g => store.ensureTag(g.name, g.kind === 'persoon' ? 'persoon' : g.kind || 'onderwerp')))];
     store.addTask({ title: t.title.trim(), notes: t.notes || '', tagIds, prio: t.prio, due: t.due || null, source: 'claude: ' + capText.slice(0, 500) });
   }
-  capReview = null; capText = ''; $('#addsheet').hidden = true;
+  capReview = null; capText = ''; capDraft = ''; if ($('#cap')) $('#cap').value = ''; $('#addsheet').hidden = true;
   toast(items.length === 1 ? 'Taak toegevoegd' : `${items.length} taken toegevoegd`);
 }
 
@@ -793,7 +797,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { filter.q = e.target.value; $('#list').innerHTML = groupedList(poolFor(currentList()).filter(matchFilter)); }
-  if (e.target.id === 'cap') previewCapture();
+  if (e.target.id === 'cap') { $('#addsheet [data-act="cap-restore"]')?.remove(); previewCapture(); }
   if (e.target.id === 'fs-name') fsName = e.target.value;
   if (e.target.classList.contains('rv-title')) capReview[+e.target.dataset.i].title = e.target.value;
   if (e.target.id === 'e-link') linkSearch(e.target.value);
