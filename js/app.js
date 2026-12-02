@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.5';
+export const APP_VERSION = '0.3.6';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -373,8 +373,8 @@ function openTask(id) {
   const sheet = $('#sheet');
   const others = [...state.tasks.values()].filter(x => x.id !== id && !x.done && !(t.links || []).includes(x.id)).sort(sortTasks);
   sheet.querySelector('.panel').innerHTML = `
-    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button>
-      <button class="btn ${t.done ? '' : 'primary'}" data-act="sheet-done">${t.done ? '↺ Terugzetten' : '✓ Afvinken'}</button></div>
+    <div class="sheet-head"><button class="btn primary" data-close>💾 Bewaar</button>
+      <button class="btn outline" data-act="sheet-done">${t.done ? '↺ Terugzetten' : '✓ Afvinken'}</button></div>
     <label class="lbl" for="e-title">Taak</label>
     <textarea id="e-title" rows="2">${esc(t.title)}</textarea>
     <label class="lbl" for="e-notes">Uitleg</label>
