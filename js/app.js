@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.6';
+export const APP_VERSION = '0.3.7';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -30,6 +30,7 @@ const PRIO_DEFAULT = [1, 2, 3];
 // mode: bij meerdere groene tags 'all' (taak heeft ze allemaal) of 'any' (minstens één).
 const filter = { when: null, tags: [], exc: [], mode: 'all', prio: [...PRIO_DEFAULT], q: '' };
 const prioIsDefault = () => filter.prio.join() === PRIO_DEFAULT.join();
+const listOwnsPrio = () => !!(currentList()?.rule?.prio || []).length;
 const filterEmpty = () => !filter.when && !filter.tags.length && !filter.exc.length && prioIsDefault() && !filter.q;
 function clearFilter() { filter.when = null; filter.tags = []; filter.exc = []; filter.mode = 'all'; filter.prio = [...PRIO_DEFAULT]; filter.q = ''; }
 const WHEN_OPTS = [['', 'Alles', 'Alles'], ['vandaag', 'Vandaag (ook te laat)', 'Vandaag'], ['week', 'Deze week', 'Week'], ['te-laat', 'Te laat', 'Te laat'],
@@ -59,7 +60,8 @@ function matchFilter(t) {
   if (!!t.done !== doneView) return false;
   const green = filter.mode === 'any' ? { any: filter.tags } : { all: filter.tags };
   // P4 staat standaard uit, maar een P4-taak die vandaag of vroeger moest gebeuren toont de app toch.
-  const prio = prioIsDefault() && !t.done && t.due && t.due <= today() ? [] : filter.prio;
+  // Een lijst met een eigen prioriteit (bv. een P4-lijst) beslist daar zelf over, zolang je de knop niet aanraakt.
+  const prio = prioIsDefault() && (listOwnsPrio() || (!t.done && t.due && t.due <= today())) ? [] : filter.prio;
   if (!matchRule(t, { ...green, none: filter.exc, prio, when: doneView ? null : filter.when })) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
@@ -143,7 +145,7 @@ function viewTasks(listId) {
     <div class="fwrap">
       <div class="fbar">
         ${dd('when', '📅', WHEN_OPTS.find(o => o[0] === (filter.when || ''))[2], !!filter.when)}
-        ${dd('prio', '⚑', filter.prio.length ? prioText(filter.prio) : 'geen', !prioIsDefault())}
+        ${dd('prio', '⚑', prioIsDefault() && listOwnsPrio() ? prioText(currentList().rule.prio) : filter.prio.length ? prioText(filter.prio) : 'geen', !prioIsDefault())}
         ${dd('tags', '🏷', tagSummary(false), [...filter.tags, ...filter.exc].some(id => !isPerson(id)))}
         ${dd('pers', '👤', tagSummary(true), [...filter.tags, ...filter.exc].some(isPerson))}
         <button class="dd all ${filterEmpty() ? '' : 'act'}" data-act="filter-screen" aria-label="Volledige filter">⚙</button>
