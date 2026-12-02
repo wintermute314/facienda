@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.7';
+export const APP_VERSION = '0.3.8';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -124,12 +124,21 @@ function groupedList(tasks) {
 }
 
 // ---------- schermen ----------
-const currentList = () => { const h = location.hash; return h.startsWith('#/lijst/') ? state.lists.get(h.slice(8)) || null : null; };
+// Vaste lijsten: zitten in de app zelf, staan altijd bovenaan bij Lijsten en kunnen niet gewist of aangepast worden.
+const BUILTIN = {
+  vandaag: { id: 'vandaag', name: 'Vandaag', builtin: true, rule: { when: 'vandaag' },
+    uitleg: ['Alle taken die nog niet afgevinkt zijn en waarvan de datum vandaag is of al voorbij (te laat).',
+      'Taken zonder datum staan er niet in.',
+      'Alle prioriteiten tellen mee, ook P4.',
+      'Met de filterbalk kun je de lijst tijdelijk verder beperken, bijvoorbeeld tot één tag. Kies je met ⚑ zelf prioriteiten, dan geldt alleen jouw keuze.'] },
+};
+const getList = (id) => BUILTIN[id] || state.lists.get(id) || null;
+const currentList = () => { const h = location.hash; return h.startsWith('#/lijst/') ? getList(h.slice(8)) : null; };
 const poolFor = (list) => list ? [...state.tasks.values()].filter(t => matchRule(t, list.rule || {})) : [...state.tasks.values()];
 const isPerson = (id) => state.tags.get(id)?.kind === 'persoon';
 
 function viewTasks(listId) {
-  const list = listId ? state.lists.get(listId) : null;
+  const list = listId ? getList(listId) : null;
   const pool = poolFor(list);
   const tasks = pool.filter(matchFilter);
   const d = today();
@@ -262,9 +271,9 @@ function viewLists() {
   const lists = [...state.lists.values()].sort((a, b) => (a.order || 0) - (b.order || 0));
   main.innerHTML = `<h1>Lijsten</h1>
     <p class="lead">Een lijst is een bewaarde selectie van tags: groen hoort erbij, rood valt weg. Eén taak kan in meerdere lijsten tegelijk staan.</p>
-    <div class="lists">${lists.map(l => {
+    <div class="lists">${[...Object.values(BUILTIN), ...lists].map(l => {
       const n = openTasks().filter(t => matchRule(t, l.rule || {})).length;
-      return `<a class="listcard" href="#/lijst/${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="c">${n} open</span><span class="r">${esc(ruleText(l.rule))}</span></a>`;
+      return `<a class="listcard" href="#/lijst/${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="c">${n} open</span><span class="r">${l.builtin ? 'vaste lijst · ' : ''}${esc(ruleText(l.rule))}</span></a>`;
     }).join('') || '<p class="muted">Nog geen lijsten.</p>'}</div>
     <div class="actions col"><button class="btn primary" data-act="new-list">Nieuwe lijst</button></div>
     <p class="muted small">Tip: op het scherm Taken stel je met ⚙ een filter samen en kies je “Bewaar als lijst”.</p>`;
@@ -548,6 +557,7 @@ async function act(a, el, e) {
     case 'rv-add': addReviewed(); break;
     case 'new-list': openListEditor(null); break;
     case 'list-menu': openListEditor(el.dataset.id); break;
+    case 'list-info': { const l = BUILTIN[el.dataset.id]; await ask({ title: 'Lijst ' + l.name, body: `<p class="muted small">Vaste lijst, zit in de app zelf.</p>${l.uitleg.map(x => `<p>${esc(x)}</p>`).join('')}`, buttons: [{ label: 'OK', v: 'ok', cls: 'primary' }] }); } break;
     case 'le-tag': { const d = draft; if (d.inc.includes(id)) { d.inc = d.inc.filter(x => x !== id); d.exc.push(id); }
       else if (d.exc.includes(id)) d.exc = d.exc.filter(x => x !== id); else d.inc.push(id); renderListEditor(); } break;
     case 'le-mode': draft.mode = el.dataset.v; renderListEditor(); break;
@@ -752,8 +762,10 @@ function render() {
   document.body.dataset.screen = h.startsWith('#/lijst/') ? 'lijst' : h.startsWith('#/lijsten') ? 'lijsten' : h.startsWith('#/tags') ? 'tags' : h.startsWith('#/meer') ? 'meer' : 'taken';
   $('.top [data-act="select-mode"]')?.classList.toggle('on', selecting);
   $('.top [data-act="search"]')?.classList.toggle('on', showSearch || !!filter.q);
-  if (h.startsWith('#/lijst/')) { setTab('lijsten'); const lid = h.slice(8); if (!state.lists.has(lid)) { location.hash = '#/lijsten'; return; } viewTasks(lid);
-    main.insertAdjacentHTML('afterbegin', `<div class="crumb"><a href="#/lijsten">‹ Lijsten</a><button class="btn sm ghost" data-act="list-menu" data-id="${esc(lid)}">Aanpassen</button></div>`); }
+  if (h.startsWith('#/lijst/')) { setTab('lijsten'); const lid = h.slice(8); if (!getList(lid)) { location.hash = '#/lijsten'; return; } viewTasks(lid);
+    main.insertAdjacentHTML('afterbegin', `<div class="crumb"><a href="#/lijsten">‹ Lijsten</a>${BUILTIN[lid]
+      ? `<button class="btn sm ghost" data-act="list-info" data-id="${esc(lid)}">ⓘ Uitleg</button>`
+      : `<button class="btn sm ghost" data-act="list-menu" data-id="${esc(lid)}">Aanpassen</button>`}</div>`); }
   else if (h.startsWith('#/lijsten')) { setTab('lijsten'); viewLists(); }
   else if (h.startsWith('#/tags')) { setTab('tags'); viewTags(); }
   else if (h.startsWith('#/meer')) { setTab('meer'); viewMore(); }
