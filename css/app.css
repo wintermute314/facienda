@@ -76,6 +76,7 @@ main > h2 { margin-bottom: 0; }
 .btn.sm { min-height: 44px; padding: 0 14px; font-size: .85rem; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.outline { border: 2px solid var(--accent); color: var(--accent); }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn:disabled { opacity: .45; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
