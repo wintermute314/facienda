@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.11';
+export const APP_VERSION = '0.3.12';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -209,8 +209,11 @@ function renderFilterScreen() {
   const st = id => filter.tags.includes(id) ? 'inc' : filter.exc.includes(id) ? 'exc' : '';
   const greens = filter.tags.length;
   panel.innerHTML = `
-    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button><button class="btn primary" data-close>Toon ${n} ${n === 1 ? 'taak' : 'taken'}</button></div>
+    <div class="sheet-head"><button class="btn" data-close>✕ Sluiten</button><button class="btn primary" id="fs-show" data-close>${showCount(n)}</button></div>
     <h1>Filter</h1>
+    <span class="lbl">🔍 Zoektekst · in titel, uitleg en tags</span>
+    <div class="searchrow"><input id="fs-q" type="search" placeholder="Geen zoektekst" value="${esc(filter.q)}" autocomplete="off">
+      ${filter.q ? '<button class="btn sm ghost" data-act="fs-q-clear" aria-label="Zoektekst wissen">✕</button>' : ''}</div>
     <span class="lbl">📅 Datum · één keuze</span>
     <div class="filters">${WHEN_OPTS.map(([v, , s]) => `<button class="chip ${(filter.when || '') === v ? 'on' : ''}" data-act="pick-when" data-v="${v}">${s}</button>`).join('')}</div>
     <span class="lbl">⚑ Prioriteit · meerdere</span>
@@ -223,8 +226,16 @@ function renderFilterScreen() {
     <div class="filters"><button class="chip ${filter.mode === 'all' ? 'on' : ''}" data-act="fs-mode" data-v="all">Taak heeft ze allemaal</button>
       <button class="chip ${filter.mode === 'any' ? 'on' : ''}" data-act="fs-mode" data-v="any">Minstens één</button></div>` : ''}
     ${list ? '' : `<div class="fs-save"><label class="lbl" for="fs-name">Bewaren als lijst</label>
-      <div class="row"><input id="fs-name" value="${esc(fsName)}" placeholder="Naam, bv. Huis zonder werk" autocomplete="off"><button class="btn" data-act="fs-save">Bewaar als lijst</button></div></div>`}
+      <div class="row"><input id="fs-name" value="${esc(fsName)}" placeholder="Naam, bv. Huis zonder werk" autocomplete="off"><button class="btn" data-act="fs-save">Bewaar als lijst</button></div>
+      ${filter.q ? '<p class="muted small">De zoektekst wordt niet mee bewaard in de lijst.</p>' : ''}</div>`}
     <div class="actions"><button class="btn" data-act="clear-filter">Alles wissen</button></div>`;
+}
+const showCount = n => `Toon ${n} ${n === 1 ? 'taak' : 'taken'}`;
+// Na het typen van een zoektekst: lijst, telling en trechter bijwerken zonder het invoerveld opnieuw te tekenen.
+function updateSearchResults() {
+  $('#list') && ($('#list').innerHTML = groupedList(poolFor(currentList()).filter(matchFilter)));
+  $('.dd.all')?.classList.toggle('act', !filterEmpty());
+  const b = $('#fs-show'); if (b && !$('#filtersheet').hidden) b.textContent = showCount(poolFor(currentList()).filter(matchFilter).length);
 }
 function saveFilterAsList() {
   const name = ($('#fs-name')?.value || '').trim();
@@ -543,6 +554,7 @@ async function act(a, el, e) {
     case 'fs-save': saveFilterAsList(); break;
     case 'filter-screen': openFilterScreen(); break;
     case 'clear-filter': clearFilter(); refresh(); break;
+    case 'fs-q-clear': filter.q = ''; showSearch = false; refresh(); break;
     case 'search': showSearch = !(showSearch || filter.q); if (!showSearch) filter.q = ''; render(); if (showSearch) $('#q')?.focus(); break;
     case 'select-mode': selecting = !selecting; selected.clear(); render(); break;
     case 'bulk': await bulk(el.dataset.v); break;
@@ -839,7 +851,11 @@ document.addEventListener('pointercancel', (e) => endSwipe(e, true).catch(showEr
 document.addEventListener('click', (e) => { if (swallowClick && swallowClick.contains(e.target)) { swallowClick = null; e.stopPropagation(); e.preventDefault(); } }, true);
 
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { filter.q = e.target.value; $('#list').innerHTML = groupedList(poolFor(currentList()).filter(matchFilter)); }
+  if (e.target.id === 'q') { filter.q = e.target.value; updateSearchResults(); }
+  if (e.target.id === 'fs-q') {
+    const had = !!filter.q; filter.q = e.target.value; updateSearchResults();
+    if (had !== !!filter.q) { renderFilterScreen(); const i = $('#fs-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } // wisknop tonen/verbergen
+  }
   if (e.target.id === 'cap') { $('#addsheet [data-act="cap-restore"]')?.remove(); previewCapture(); }
   if (e.target.id === 'fs-name') fsName = e.target.value;
   if (e.target.classList.contains('rv-title')) capReview[+e.target.dataset.i].title = e.target.value;
