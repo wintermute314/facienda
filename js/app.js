@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.10';
+export const APP_VERSION = '0.3.11';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -157,7 +157,7 @@ function viewTasks(listId) {
         ${dd('prio', '⚑', prioIsDefault() && listOwnsPrio() ? prioText(currentList().rule.prio) : filter.prio.length ? prioText(filter.prio) : 'geen', !prioIsDefault())}
         ${dd('tags', '🏷', tagSummary(false), [...filter.tags, ...filter.exc].some(id => !isPerson(id)))}
         ${dd('pers', '👤', tagSummary(true), [...filter.tags, ...filter.exc].some(isPerson))}
-        <button class="dd all ${filterEmpty() ? '' : 'act'}" data-act="filter-screen" aria-label="Volledige filter">⚙</button>
+        <button class="dd all ${filterEmpty() ? '' : 'act'}" data-act="filter-screen" aria-label="Volledige filter"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4.5h18l-7 8.2v5.6l-4 2.2v-7.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       </div>
       ${openPop ? popMenu(openPop, pool) : ''}
     </div>
@@ -198,7 +198,7 @@ function popMenu(key, pool) {
     <div class="popfoot"><button class="btn sm ghost" data-act="pop-clear" data-v="${key}">Wissen</button><button class="btn sm primary" data-act="pop-close">Klaar</button></div></div>`;
 }
 
-// ---------- volledige filter (⚙) ----------
+// ---------- volledige filter (trechter) ----------
 let fsName = '';
 function openFilterScreen() { openPop = null; fsName = ''; renderFilterScreen(); $('#filtersheet').hidden = false; }
 function renderFilterScreen() {
@@ -276,7 +276,7 @@ function viewLists() {
       return `<a class="listcard" href="#/lijst/${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="c">${n} open</span><span class="r">${l.builtin ? 'vaste lijst · ' : ''}${esc(ruleText(l.rule))}</span></a>`;
     }).join('') || '<p class="muted">Nog geen lijsten.</p>'}</div>
     <div class="actions col"><button class="btn primary" data-act="new-list">Nieuwe lijst</button></div>
-    <p class="muted small">Tip: op het scherm Taken stel je met ⚙ een filter samen en kies je “Bewaar als lijst”.</p>`;
+    <p class="muted small">Tip: op het scherm Taken stel je met de trechter een filter samen en kies je “Bewaar als lijst”.</p>`;
 }
 
 function viewTags() {
@@ -795,6 +795,49 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   act(el.dataset.act, el, e).catch(showError);
 });
+// ---------- vegen op een taak: naar rechts = verwijderen (na bevestiging) ----------
+// Het gebaar start op de taak zelf, niet op de schermrand (daar zit Android-terug).
+// touch-action: pan-y laat verticaal scrollen aan de browser; tikken blijft gewoon werken.
+let swipe = null, swallowClick = null;
+const SWIPE_EDGE = 24, SWIPE_START = 12;
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const el = e.target.closest('#list .task'); if (!el || selecting) return;
+  if (e.clientX < SWIPE_EDGE || e.clientX > window.innerWidth - SWIPE_EDGE) return;
+  swipe = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, dx: 0, on: false, pid: e.pointerId };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!swipe || e.pointerId !== swipe.pid) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (!swipe.on) {
+    if (Math.abs(dy) > SWIPE_START && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; } // verticaal: scrollen
+    if (dx < -SWIPE_START) { swipe = null; return; } // naar links: (nog) geen actie
+    if (dx < SWIPE_START || !swipe.el.isConnected) return;
+    swipe.on = true;
+    const bg = document.createElement('div'); bg.className = 'swipe-bg'; bg.innerHTML = '<span>🗑 Verwijderen</span>';
+    bg.style.top = swipe.el.offsetTop + 'px'; bg.style.height = swipe.el.offsetHeight + 'px';
+    swipe.el.before(bg); swipe.bg = bg; swipe.el.classList.add('swiping');
+    try { swipe.el.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  swipe.dx = Math.max(0, dx);
+  swipe.el.style.transform = `translateX(${swipe.dx}px)`;
+  swipe.bg.classList.toggle('armed', swipe.dx > swipe.el.offsetWidth * 0.35);
+});
+async function endSwipe(e, cancelled) {
+  if (!swipe || e.pointerId !== swipe.pid) return;
+  const s = swipe; swipe = null; if (!s.on) return;
+  swallowClick = s.el; setTimeout(() => { swallowClick = null; }, 400); // de klik die op het vegen volgt mag de fiche niet openen
+  const reset = () => { s.el.classList.remove('swiping'); s.el.style.transform = ''; setTimeout(() => s.bg.remove(), 200); };
+  const t = state.tasks.get(s.id);
+  if (cancelled || !t || s.dx <= s.el.offsetWidth * 0.35) { reset(); return; }
+  s.el.style.transform = `translateX(${s.el.offsetWidth}px)`;
+  const r = await ask({ title: 'Taak verwijderen?', body: `<p>${esc(t.title)}</p>`, buttons: [{ label: 'Annuleren', v: 'no' }, { label: 'Verwijderen', v: 'ok', cls: 'danger' }] });
+  if (r.action === 'ok') { store.deleteTask(s.id); s.bg.remove(); render(); toast('Verwijderd'); } else reset();
+}
+document.addEventListener('pointerup', (e) => endSwipe(e, false).catch(showError));
+document.addEventListener('pointercancel', (e) => endSwipe(e, true).catch(showError));
+document.addEventListener('click', (e) => { if (swallowClick && swallowClick.contains(e.target)) { swallowClick = null; e.stopPropagation(); e.preventDefault(); } }, true);
+
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { filter.q = e.target.value; $('#list').innerHTML = groupedList(poolFor(currentList()).filter(matchFilter)); }
   if (e.target.id === 'cap') { $('#addsheet [data-act="cap-restore"]')?.remove(); previewCapture(); }
