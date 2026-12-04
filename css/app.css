@@ -1,10 +1,11 @@
-/* Facienda. Drie stijlen (zon, fjord, avond) via data-style, elk met licht en donker. Lettergrootte via data-size. */
+/* Facienda. Vier stijlen (zon, fjord, avond, kerst) via data-style, elk met licht en donker. Lettergrootte via data-size. */
 :root, [data-style="zon"] {
   --display: "Fraunces", Georgia, serif; --body: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --r: 16px;
   --bg: #fbf6f1; --card: #ffffff; --ink: #2a1f1b; --muted: #6f6058; --line: #eedfd3; --soft: #f6ece4;
   --accent: #d9542f; --accent-ink: #ffffff; --hero: linear-gradient(135deg, #f08a3c, #e2506e); --hero-ink: #ffffff;
   --tagbg: #fde7da; --tagink: #a8441f; --perbg: #f6e1ee; --perink: #9b2f66;
   --p1: #d2362b; --p2: #e8912a; --p3: #4f7fc0; --p4: #b9aca3; --danger: #b3261e;
+  --fab: var(--accent); --fab-ink: var(--accent-ink);
   --inc: #2f8a4f; --inc-ink: #ffffff; --exc: #c4372b; --exc-ink: #ffffff;
   --tab-h: 68px; --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: light;
@@ -24,6 +25,16 @@
   --p1: #ff7b6b; --p2: #f0b84a; --p3: #86a9ff; --p4: #76789a; --danger: #e0574a;
   color-scheme: dark;
 }
+/* Kerst: dennengroen met warm rood en goud als accent, ingetogen. In december automatisch (zie app.js), altijd terug te zetten. */
+[data-style="kerst"] {
+  --display: "Fraunces", Georgia, serif; --body: "Figtree", system-ui, sans-serif; --r: 16px;
+  --bg: #f6f2e9; --card: #ffffff; --ink: #1d2a22; --muted: #5d6a60; --line: #e2dccd; --soft: #eee8da;
+  --accent: #1f5c40; --accent-ink: #ffffff; --hero: linear-gradient(135deg, #1b4a34, #2c6a4b); --hero-ink: #fbf3df;
+  --fab: #a8322a; --fab-ink: #ffffff; --gold: #b8892b;
+  --tagbg: #e1ede4; --tagink: #1f5c40; --perbg: #f5e2dd; --perink: #962c25;
+  --p1: #b0302a; --p2: #c08a1e; --p3: #3d6c98; --p4: #a6a091; --danger: #a8322a;
+  --inc: #2a7a4b; --exc: #b0302a;
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"])[data-style="zon"], :root:not([data-theme="light"]):not([data-style]) {
     --bg: #1c1613; --card: #271f1b; --ink: #f6ece6; --muted: #b5a59b; --line: #3b2f29; --soft: #30261f;
@@ -31,6 +42,11 @@
   :root:not([data-theme="light"])[data-style="fjord"] {
     --bg: #101b1e; --card: #172629; --ink: #e4efee; --muted: #93a9ad; --line: #26393d; --soft: #1c2e31;
     --accent: #5cbcb4; --accent-ink: #082220; --hero: #1d4650; --tagbg: #1e3735; --tagink: #7fd3cb; --perbg: #232c4a; --perink: #a9b8f2; color-scheme: dark; }
+  :root:not([data-theme="light"])[data-style="kerst"] {
+    --bg: #101a15; --card: #17241d; --ink: #eef0e6; --muted: #a2b1a4; --line: #24382c; --soft: #1c2d24;
+    --accent: #7cc49a; --accent-ink: #0b1f14; --hero: linear-gradient(135deg, #173a2a, #22503a); --hero-ink: #f4e9cc;
+    --fab: #c9473c; --fab-ink: #ffffff; --gold: #e0b75e; --tagbg: #1f3a2b; --tagink: #9fd6b4; --perbg: #3b201d; --perink: #f2a79d;
+    --p1: #ef7a6c; --p2: #e0b75e; --p3: #8eb1e0; --p4: #77806f; --danger: #e0574a; color-scheme: dark; }
 }
 :root[data-theme="dark"][data-style="zon"] {
   --bg: #1c1613; --card: #271f1b; --ink: #f6ece6; --muted: #b5a59b; --line: #3b2f29; --soft: #30261f;
@@ -38,6 +54,13 @@
 :root[data-theme="dark"][data-style="fjord"] {
   --bg: #101b1e; --card: #172629; --ink: #e4efee; --muted: #93a9ad; --line: #26393d; --soft: #1c2e31;
   --accent: #5cbcb4; --accent-ink: #082220; --hero: #1d4650; --tagbg: #1e3735; --tagink: #7fd3cb; --perbg: #232c4a; --perink: #a9b8f2; color-scheme: dark; }
+:root[data-theme="dark"][data-style="kerst"] {
+  --bg: #101a15; --card: #17241d; --ink: #eef0e6; --muted: #a2b1a4; --line: #24382c; --soft: #1c2d24;
+  --accent: #7cc49a; --accent-ink: #0b1f14; --hero: linear-gradient(135deg, #173a2a, #22503a); --hero-ink: #f4e9cc;
+  --fab: #c9473c; --fab-ink: #ffffff; --gold: #e0b75e; --tagbg: #1f3a2b; --tagink: #9fd6b4; --perbg: #3b201d; --perink: #f2a79d;
+  --p1: #ef7a6c; --p2: #e0b75e; --p3: #8eb1e0; --p4: #77806f; --danger: #e0574a; color-scheme: dark; }
+/* Kerst: één klein gouden sterretje naast de naam, niets meer. */
+[data-style="kerst"] .brand::after { content: "\2726"; display: inline-block; margin-left: .3em; color: var(--gold); font-size: .7em; vertical-align: .35em; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; font-size: 20px; }
@@ -61,7 +84,7 @@ h2 { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color:
 .ib.on { background: var(--ink); color: var(--bg); }
 body:not([data-screen="taken"]):not([data-screen="lijst"]) .tk { display: none; }
 .fab { position: fixed; z-index: 12; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(var(--tab-h) + var(--safe-b) + 16px);
-  width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font: 400 2.2rem/1 var(--body);
+  width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--fab); color: var(--fab-ink); font: 400 2.2rem/1 var(--body);
   box-shadow: 0 6px 18px rgba(0, 0, 0, .25); cursor: pointer; display: grid; place-items: center; padding-bottom: 4px; }
 main { padding: 4px max(16px, env(safe-area-inset-right, 0px)) calc(var(--tab-h) + var(--safe-b) + 96px) max(16px, env(safe-area-inset-left, 0px)); max-width: 720px; margin: 0 auto;
   display: flex; flex-direction: column; gap: 10px; }

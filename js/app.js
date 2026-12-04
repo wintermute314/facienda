@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.13';
+export const APP_VERSION = '0.3.14';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -17,6 +17,28 @@ const pref = {
   get(k, d) { try { return localStorage.getItem('facienda.' + k) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('facienda.' + k, v); } catch (e) {} },
 };
+// Kerstperiode: 1 december tot en met 6 januari. Bij de eerste start in die periode schakelt de app één keer naar Kerst
+// (tenzij uitgezet onder Meer) en onthoudt de vorige stijl. Daarna kies je vrij; na 6 januari komt de vorige stijl terug.
+function kerstSeizoen(d = new Date()) {
+  const m = d.getMonth(), day = d.getDate();
+  if (m === 11) return String(d.getFullYear());
+  if (m === 0 && day <= 6) return String(d.getFullYear() - 1);
+  return null;
+}
+function kerstAuto() {
+  const seizoen = kerstSeizoen();
+  if (seizoen) {
+    if (pref.get('kerstAuto', 'aan') === 'aan' && pref.get('kerstGedaan', '') !== seizoen) {
+      const vorige = pref.get('style', 'zon');
+      if (vorige !== 'kerst') { pref.set('stijlVoorKerst', vorige); pref.set('style', 'kerst'); }
+      pref.set('kerstGedaan', seizoen);
+    }
+  } else if (pref.get('stijlVoorKerst', '')) {
+    if (pref.get('style', 'zon') === 'kerst') pref.set('style', pref.get('stijlVoorKerst', 'zon'));
+    try { localStorage.removeItem('facienda.stijlVoorKerst'); } catch (e) {}
+  }
+}
+kerstAuto();
 function applyPrefs() {
   document.documentElement.dataset.size = pref.get('size', 'groot');
   document.documentElement.dataset.style = pref.get('style', 'zon');
@@ -302,11 +324,13 @@ function viewTags() {
 }
 
 function viewMore() {
-  const size = pref.get('size', 'groot'), style = pref.get('style', 'zon');
+  const size = pref.get('size', 'groot'), style = pref.get('style', 'zon'), kerstAan = pref.get('kerstAuto', 'aan');
   const opt = (k, cur, v, l) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="pref" data-k="${k}" data-v="${v}">${l}</button>`;
   main.innerHTML = `<h1>Meer</h1>
     <h2>Lettergrootte</h2><div class="filters">${opt('size', size, 'normaal', 'Normaal')}${opt('size', size, 'groot', 'Groot')}${opt('size', size, 'extra', 'Extra groot')}</div>
-    <h2>Stijl</h2><div class="filters">${opt('style', style, 'zon', 'Zon')}${opt('style', style, 'fjord', 'Fjord')}${opt('style', style, 'avond', 'Avond')}</div>
+    <h2>Stijl</h2><div class="filters">${opt('style', style, 'zon', 'Zon')}${opt('style', style, 'fjord', 'Fjord')}${opt('style', style, 'avond', 'Avond')}${opt('style', style, 'kerst', 'Kerst')}</div>
+    <h2>Kerst in december</h2><div class="filters">${opt('kerstAuto', kerstAan, 'aan', 'Automatisch')}${opt('kerstAuto', kerstAan, 'uit', 'Nee')}</div>
+    <p class="muted small">In december schakelt de app één keer vanzelf naar Kerst; na Driekoningen komt je vorige stijl terug. Je kunt hierboven altijd een andere stijl kiezen.</p>
     <h2>Account</h2>
     ${state.mode === 'demo' ? `<p class="banner">Demomodus: de taken staan enkel op dit toestel. Na de koppeling met Firebase log je in met Google.</p>
       <div class="actions"><button class="btn" data-act="reset-demo">Voorbeeldtaken terugzetten</button></div>`
@@ -585,7 +609,14 @@ async function act(a, el, e) {
     case 'edit-tag': await tagMenu(id); break;
     case 'new-tag': { const r = await ask({ title: 'Nieuwe tag', fields: [{ k: 'name', label: 'Naam (#tag of @persoon)' }], buttons: [{ label: 'Annuleren', v: 'no' }, { label: 'Maken', v: 'ok', cls: 'primary' }] });
       if (r.action === 'ok') tagFromInput(r.name); } break;
-    case 'pref': pref.set(el.dataset.k, el.dataset.v); applyPrefs(); render(); break;
+    case 'pref':
+      pref.set(el.dataset.k, el.dataset.v);
+      // Kerst automatisch uitzetten terwijl het automatisch aanstond: meteen terug naar de vorige stijl.
+      if (el.dataset.k === 'kerstAuto' && el.dataset.v === 'uit' && pref.get('style') === 'kerst' && pref.get('stijlVoorKerst', '')) {
+        pref.set('style', pref.get('stijlVoorKerst', 'zon')); try { localStorage.removeItem('facienda.stijlVoorKerst'); } catch (e) {}
+      }
+      if (el.dataset.k === 'style' && el.dataset.v !== 'kerst') { try { localStorage.removeItem('facienda.stijlVoorKerst'); } catch (e) {} }
+      applyPrefs(); render(); break;
     case 'reset-demo': store.resetDemo(); toast('Voorbeeldtaken teruggezet'); break;
     case 'signin': try { await store.signIn(); } catch (err) { showError(err); } break;
     case 'signout': await store.signOut(); break;

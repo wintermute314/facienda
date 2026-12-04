@@ -21,7 +21,7 @@ Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 
 | Pad | Inhoud |
 |---|---|
-| `index.html`, `css/app.css` | De app-schil en de drie stijlen (Zon, Fjord, Avond) |
+| `index.html`, `css/app.css` | De app-schil en de vier stijlen (Zon, Fjord, Avond, Kerst; Kerst schakelt in december vanzelf in) |
 | `js/app.js` | Schermen en acties. `APP_VERSION` staat bovenaan. |
 | `js/store.js` | Gegevenslaag: Firestore of demomodus |
 | `js/parse.js` | Snelle notatie herkennen |
