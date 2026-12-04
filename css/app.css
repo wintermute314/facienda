@@ -263,3 +263,11 @@ div.slim { cursor: default; }
 [data-style="kerst"] .brand::after { font-size: .8em; }
 [data-style="kerst"] .slim { background: linear-gradient(135deg, #8f2620, #c0443a); color: #fff8ea; }
 [data-style="kerst"] .fab { box-shadow: 0 0 0 3px var(--gold), 0 6px 18px rgba(0, 0, 0, .25); }
+/* Kerst: afvinkrondjes als glanzende kerstbal in de prioriteitskleur, met gouden ophangkapje. Afgevinkt = lichter. */
+[data-style="kerst"] .ck { overflow: visible; border-color: color-mix(in srgb, var(--pc) 80%, #000);
+  background: radial-gradient(circle at 33% 30%, rgba(255,255,255,.9) 0 2.5px, transparent 4px), radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--pc) 45%, #fff), var(--pc)); }
+[data-style="kerst"] .task.done .ck { opacity: .45; }
+[data-style="kerst"] .ck::before { content: ""; position: absolute; left: 50%; top: -8px; width: 10px; height: 6px; transform: translateX(-50%);
+  background: linear-gradient(90deg, #a77a22, #e8c46a, #a77a22); border-radius: 2px 2px 1px 1px; }
+[data-style="kerst"] .ck::after { content: ""; position: absolute; left: 50%; top: -13px; width: 6px; height: 6px; transform: translateX(-50%);
+  border: 1.5px solid #b8892b; border-radius: 50%; }
