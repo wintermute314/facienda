@@ -242,3 +242,24 @@ div.slim { cursor: default; }
 .toast .undo { white-space: nowrap; background: transparent; color: var(--bg); border: 2px solid var(--bg); border-radius: 18px; padding: 4px 12px; font: inherit; font-weight: 800; cursor: pointer; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: no-preference) { .overlay .panel { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(16px); opacity: .6; } to { transform: none; opacity: 1; } } }
+
+/* Kerst: feestelijke kop. Groene balk met dennenslinger en lichtjes, zachte sneeuw (niet bij 'minder beweging'). */
+[data-style="kerst"] { --kop: #173f2c; --kop-ink: #fbf3df; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"])[data-style="kerst"] { --kop: #0f2a1d; } }
+:root[data-theme="dark"][data-style="kerst"] { --kop: #0f2a1d; }
+[data-style="kerst"] .top { background: var(--kop); overflow: hidden; padding-bottom: 34px; margin-bottom: 4px; }
+[data-style="kerst"] .top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22132%22 height=%2230%22 viewBox=%220 0 132 30%22%3E %3Cpath d=%22M-2 7 Q33 25 66 9 T134 7%22 fill=%22none%22 stroke=%22%231d4d33%22 stroke-width=%229%22 stroke-linecap=%22round%22/%3E %3Cpath d=%22M-2 7 Q33 25 66 9 T134 7%22 fill=%22none%22 stroke=%22%233f8a5c%22 stroke-width=%2212%22 stroke-dasharray=%221.5 3.5%22 stroke-linecap=%22round%22/%3E %3Cpath d=%22M-2 7 Q33 25 66 9 T134 7%22 fill=%22none%22 stroke=%22%232b6a45%22 stroke-width=%226%22 stroke-dasharray=%221 2.5%22/%3E %3Cg%3E%3Ccircle cx=%2222%22 cy=%2221%22 r=%227%22 fill=%22%23ff6b5a%22 opacity=%22.25%22/%3E%3Crect x=%2220.3%22 y=%2213%22 width=%223.4%22 height=%223%22 rx=%221%22 fill=%22%23c9a24a%22/%3E%3Ccircle cx=%2222%22 cy=%2220%22 r=%224%22 fill=%22%23d8392c%22/%3E%3C/g%3E %3Cg%3E%3Ccircle cx=%2266%22 cy=%2216%22 r=%227%22 fill=%22%23ffd36b%22 opacity=%22.3%22/%3E%3Crect x=%2264.3%22 y=%228.5%22 width=%223.4%22 height=%223%22 rx=%221%22 fill=%22%23c9a24a%22/%3E%3Ccircle cx=%2266%22 cy=%2215.5%22 r=%224%22 fill=%22%23f0b93a%22/%3E%3C/g%3E %3Cg%3E%3Ccircle cx=%22106%22 cy=%2218%22 r=%227%22 fill=%22%23fff6d8%22 opacity=%22.3%22/%3E%3Crect x=%22104.3%22 y=%2210%22 width=%223.4%22 height=%223%22 rx=%221%22 fill=%22%23c9a24a%22/%3E%3Ccircle cx=%22106%22 cy=%2217.5%22 r=%224%22 fill=%22%23fbf1d4%22/%3E%3C/g%3E %3C/svg%3E") repeat-x 0 0 / 132px 30px; }
+[data-style="kerst"] .top::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .8;
+  background-image: radial-gradient(circle at 20% 30%, #fff 1.4px, transparent 2px), radial-gradient(circle at 70% 60%, #fff 1.1px, transparent 1.7px),
+    radial-gradient(circle at 45% 80%, #fff 1.6px, transparent 2.2px), radial-gradient(circle at 85% 15%, #fff 1px, transparent 1.6px);
+  background-size: 90px 90px, 130px 130px, 170px 170px, 110px 110px; animation: kerst-sneeuw 14s linear infinite; }
+@keyframes kerst-sneeuw { from { background-position: 0 0, 40px 0, 80px 0, 20px 0; } to { background-position: 30px 90px, 0 130px, 110px 170px, -10px 110px; } }
+@media (prefers-reduced-motion: reduce) { [data-style="kerst"] .top::before { animation: none; } }
+[data-style="kerst"] .brand { color: var(--kop-ink); position: relative; z-index: 1; }
+[data-style="kerst"] .icons { position: relative; z-index: 1; }
+[data-style="kerst"] .top .ib { color: var(--kop-ink); }
+[data-style="kerst"] .top .ib.on { background: var(--kop-ink); color: var(--kop); }
+[data-style="kerst"] .brand::after { font-size: .8em; }
+[data-style="kerst"] .slim { background: linear-gradient(135deg, #8f2620, #c0443a); color: #fff8ea; }
+[data-style="kerst"] .fab { box-shadow: 0 0 0 3px var(--gold), 0 6px 18px rgba(0, 0, 0, .25); }
