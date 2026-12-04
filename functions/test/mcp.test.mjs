@@ -38,6 +38,7 @@ const db = nepDb();
 const now = new Date().toISOString();
 db.data.set(`users/${UID}/tags/t1`, { name: 'griet', kind: 'persoon', schemaVersion: '1.0' });
 db.data.set(`users/${UID}/tags/t2`, { name: 'huis', kind: 'onderwerp', schemaVersion: '1.0' });
+db.data.set(`users/${UID}/tags/t3`, { name: 'fu', kind: 'onderwerp', uitleg: 'Opvolgen: pas later bekijken, altijd met datum.', schemaVersion: '1.1' });
 db.data.set(`users/${UID}/lists/l1`, { name: 'Huis', order: 1, rule: { all: ['t2'], any: [], none: [], prio: [], when: null } });
 db.data.set(`users/${UID}/tasks/a1`, { title: 'Dakgoot reinigen', notes: '', tagIds: ['t2'], prio: 4, due: null, done: false, links: [], createdAt: now });
 db.data.set(`users/${UID}/tasks/a2`, { title: 'Oude taak', notes: '', tagIds: [], prio: 2, due: vandaag(-2), done: false, links: [], createdAt: now });
@@ -65,8 +66,12 @@ try {
   // echte MCP-client, sleutel in het adres
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/${SLEUTEL}`)));
-  const tools = (await client.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(tools, ['taak_afvinken', 'tags_en_lijsten', 'taken_opvragen', 'taken_toevoegen']);
+  const lijstTools = (await client.listTools()).tools;
+  assert.deepEqual(lijstTools.map(t => t.name).sort(), ['taak_afvinken', 'tag_instellen', 'tags_en_lijsten', 'taken_opvragen', 'taken_toevoegen']);
+  const toevoegDesc = lijstTools.find(t => t.name === 'taken_toevoegen').description;
+  assert.match(toevoegDesc, /#fu: Opvolgen: pas later bekijken, altijd met datum\./, 'uitleg van tags zit in de beschrijving');
+  assert.match(toevoegDesc, /@griet/);
+  assert.match(client.getInstructions() || '', /#fu: Opvolgen/, 'uitleg zit ook in de serverinstructies');
 
   const add = await client.callTool({ name: 'taken_toevoegen', arguments: { taken: [
     { titel: 'Griet bellen over kerstmenu', prio: 2, datum: vandaag(1), tags: ['@Griet', '#kerst'] },
@@ -77,7 +82,7 @@ try {
   const taken = [...db.data.entries()].filter(([k]) => k.startsWith(`users/${UID}/tasks/`)).map(([k, v]) => ({ id: k.split('/').pop(), ...v }));
   const griet = taken.find(t => t.title.startsWith('Griet'));
   assert.equal(griet.prio, 2); assert.equal(griet.due, vandaag(1)); assert.equal(griet.done, false);
-  assert.equal(griet.schemaVersion, '1.0'); assert.deepEqual(griet.links, []);
+  assert.equal(griet.schemaVersion, '1.1'); assert.deepEqual(griet.links, []);
   assert.equal(griet.tagIds[0], 't1', 'bestaande persoon-tag hergebruikt');
   const kerst = [...db.data.entries()].find(([k, v]) => k.includes('/tags/') && v.name === 'kerst');
   assert.ok(kerst && kerst[1].kind === 'onderwerp', 'nieuwe tag aangemaakt');
@@ -97,6 +102,18 @@ try {
   const ov = await client.callTool({ name: 'tags_en_lijsten', arguments: {} });
   console.log(ov.content[0].text);
   assert.match(ov.content[0].text, /@griet \(persoon, 1 open\)/);
+  assert.match(ov.content[0].text, /#fu \(onderwerp, 0 open\): Opvolgen/);
+
+  // tag_instellen: bestaande tag krijgt uitleg, onbekende tag wordt aangemaakt
+  assert.ok(!(await client.callTool({ name: 'tag_instellen', arguments: { tag: '#huis', uitleg: 'Klussen in en rond het huis.' } })).isError);
+  assert.equal(db.data.get(`users/${UID}/tags/t2`).uitleg, 'Klussen in en rond het huis.');
+  const nieuw = await client.callTool({ name: 'tag_instellen', arguments: { tag: 'medisch', uitleg: 'Dokter, apotheek, ziekenhuis.' } });
+  assert.match(nieuw.content[0].text, /Nieuwe tag #medisch/);
+  assert.ok([...db.data.values()].some(v => v.name === 'medisch' && v.uitleg === 'Dokter, apotheek, ziekenhuis.' && v.kind === 'onderwerp'));
+  const c3 = new Client({ name: 'test3', version: '1' });
+  await c3.connect(new StreamableHTTPClientTransport(new URL(`${base}/${SLEUTEL}`)));
+  assert.match((await c3.listTools()).tools.find(t => t.name === 'taken_toevoegen').description, /#medisch: Dokter, apotheek/, 'nieuwe uitleg meteen zichtbaar');
+  await c3.close();
 
   const af = await client.callTool({ name: 'taak_afvinken', arguments: { id: griet.id } });
   assert.ok(!af.isError);
@@ -112,7 +129,7 @@ try {
   // sleutel via Authorization-kop werkt ook
   const c2 = new Client({ name: 'test2', version: '1' });
   await c2.connect(new StreamableHTTPClientTransport(new URL(base), { requestInit: { headers: { Authorization: `Bearer ${SLEUTEL}` } } }));
-  assert.equal((await c2.listTools()).tools.length, 4);
+  assert.equal((await c2.listTools()).tools.length, 5);
   await client.close(); await c2.close();
   assert.ok(db.data.get(`users/${UID}/meta/mcp`).aantal >= 4, 'dagteller loopt');
   console.log('\nAlle connectortests geslaagd.');

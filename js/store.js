@@ -4,7 +4,7 @@
 import { firebaseConfig } from './config.js';
 import { addDays, isoDate, DEFAULT_PRIO, WEEKDAYS, parseQuick, matchExistingTags } from './parse.js';
 
-export const SCHEMA_VERSION = '1.0';
+export const SCHEMA_VERSION = '1.1';
 export const state = { tasks: new Map(), tags: new Map(), lists: new Map(), user: null, mode: firebaseConfig ? 'firebase' : 'demo', ready: false };
 
 let listeners = [];

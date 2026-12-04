@@ -77,9 +77,14 @@ Claude kan ook taken opzoeken ("wat staat er vandaag op mijn lijst?") en afvinke
 | `taken_toevoegen` | Een of meer taken met titel, notities, prioriteit, datum en tags. Bestaande tags worden hergebruikt, nieuwe aangemaakt (`@naam` = persoon). |
 | `taken_opvragen` | Open (of afgevinkte) taken, te filteren op lijst, tags, tekst, datum en prioriteit. |
 | `tags_en_lijsten` | Alle tags en lijsten met het aantal open taken. |
+| `tag_instellen` | De uitleg van een tag vastleggen ("#fu: pas later opvolgen, altijd met datum"). |
 | `taak_afvinken` | Een taak afvinken of terug open zetten. |
 
 Er is geen verwijder-tool: Claude kan niets wissen.
+
+**Tags laten kiezen.** Elke tag kan een uitleg krijgen: wanneer hij past en wat er dan moet gebeuren. Dat doe je in de app
+(Tags › tik op een tag › "Wanneer gebruiken") of in een chat ("leg vast dat #fu betekent: …"). De connector geeft alle tags met
+hun uitleg mee aan Claude, en Claude kiest ze dan zelf bij het toevoegen, ook als je ze niet noemt. Structureer in de app doet hetzelfde.
 
 **Beveiliging.** Het adres van de connector bevat een lange geheime sleutel (`/mcp/<sleutel>`). Zonder de juiste sleutel
 antwoordt de functie "Not found". De sleutel staat als geheim `FACIENDA_MCP_SLEUTEL` bij Google, niet in deze repo.
