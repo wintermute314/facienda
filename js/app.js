@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.16';
+export const APP_VERSION = '0.3.17';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -186,8 +186,9 @@ function viewTasks(listId) {
       <div class="fbar">
         ${dd('when', '📅', WHEN_OPTS.find(o => o[0] === (filter.when || ''))[2], !!filter.when)}
         ${dd('prio', '⚑', prioIsDefault() && listOwnsPrio() ? prioText(currentList().rule.prio) : filter.prio.length ? prioText(filter.prio) : 'geen', !prioIsDefault())}
-        ${dd('tags', '🏷', tagSummary(false), [...filter.tags, ...filter.exc].some(id => !isPerson(id)))}
-        ${dd('pers', '👤', tagSummary(true), [...filter.tags, ...filter.exc].some(isPerson))}
+        ${dd('tags', '🏷', tagSummary(false), [...filter.tags, ...filter.exc].some(id => !isPerson(id)), true)}
+        ${dd('pers', '👤', tagSummary(true), [...filter.tags, ...filter.exc].some(isPerson), true)}
+        <button class="dd ico star-f ${filter.star ? 'act' : ''}" data-act="star-toggle" aria-pressed="${filter.star}" aria-label="${filter.star ? 'Alle taken tonen' : 'Alleen taken met ster'}">${filter.star ? '★' : '☆'}</button>
         <button class="dd all ${filterEmpty() ? '' : 'act'}" data-act="filter-screen" aria-label="Volledige filter"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4.5h18l-7 8.2v5.6l-4 2.2v-7.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       </div>
       ${openPop ? popMenu(openPop, pool) : ''}
@@ -199,11 +200,14 @@ function viewTasks(listId) {
 }
 
 // Eén knop van de filterbalk.
-function dd(key, icon, value, active) {
+// iconOnly: alleen het icoontje (tags, personen), om plaats te winnen; bij een actieve keuze een klein getal.
+function dd(key, icon, value, active, iconOnly = false) {
   const names = { when: 'Datum', prio: 'Prioriteit', tags: 'Tags', pers: 'Personen' };
-  return `<button class="dd ${active ? 'act' : ''} ${openPop === key ? 'open' : ''}" data-act="pop" data-v="${key}" aria-expanded="${openPop === key}" aria-label="${names[key]}: ${esc(value)}">
-    <i aria-hidden="true">${icon}</i><span class="v">${esc(value)}</span><span class="ar" aria-hidden="true">▾</span></button>`;
+  return `<button class="dd ${iconOnly ? 'ico' : ''} ${active ? 'act' : ''} ${openPop === key ? 'open' : ''}" data-act="pop" data-v="${key}" aria-expanded="${openPop === key}" aria-label="${names[key]}: ${esc(value)}">
+    <i aria-hidden="true">${icon}</i>${iconOnly ? (active ? `<span class="n" aria-hidden="true">${tagCount(key === 'pers')}</span>` : '')
+      : `<span class="v">${esc(value)}</span><span class="ar" aria-hidden="true">▾</span>`}</button>`;
 }
+const tagCount = persons => [...filter.tags, ...filter.exc].filter(id => isPerson(id) === persons).length;
 function tagSummary(persons) {
   const inc = filter.tags.filter(id => isPerson(id) === persons), exc = filter.exc.filter(id => isPerson(id) === persons);
   const all = [...inc.map(tagLabel), ...exc.map(id => '✕' + tagLabel(id))];
@@ -594,6 +598,7 @@ async function act(a, el, e) {
       else if (filter.exc.includes(id)) filter.exc = filter.exc.filter(x => x !== id);
       else filter.tags = [...filter.tags, id];
       refresh(); break;
+    case 'star-toggle': filter.star = !filter.star; openPop = null; refresh(); break;
     case 'star-filter': filter.star = !!el.dataset.v; refresh(); break;
     case 'fs-mode': filter.mode = el.dataset.v; refresh(); break;
     case 'fs-save': saveFilterAsList(); break;
