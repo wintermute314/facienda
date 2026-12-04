@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = '1.0';
+export const SCHEMA_VERSION = '1.1';
 const TIJDZONE = 'Europe/Brussels';
 const MAX_SCHRIJF_PER_DAG = 300;
 const WANNEER = ['te-laat', 'vandaag', 'week', 'geen-datum'];
@@ -85,31 +85,45 @@ function taakRegel(t, tagsById) {
 const tekst = (s) => ({ content: [{ type: 'text', text: s }] });
 const fout = (s) => ({ content: [{ type: 'text', text: s }], isError: true });
 
+// Bestaande tags met hun uitleg, als tekst voor Claude.
+export function tagGids(tags) {
+  if (!tags.length) return '(nog geen tags)';
+  const ts = [...tags].sort((x, y) => (x.kind === 'persoon') - (y.kind === 'persoon') || x.name.localeCompare(y.name));
+  return ts.map(t => `- ${tagLabel(t)}${t.uitleg ? `: ${t.uitleg.replace(/\s+/g, ' ')}` : ''}`).join('\n');
+}
+const TAGREGELS = 'Kies de tags zelf, ook als de gebruiker ze niet noemt: neem elke bestaande tag waarvan de naam of de uitleg bij de taak past, '
+  + 'en volg wat de uitleg zegt over datum of prioriteit (bv. een opvolgtag die altijd een datum vraagt). Een persoon die genoemd wordt koppel je aan zijn @tag. '
+  + 'Maak enkel een nieuwe tag voor een duidelijk terugkerend onderwerp of een persoon. Twijfel je over een datum die de uitleg vereist, vraag het dan kort na.';
+
 // ---------- de tools ----------
-export function maakServer(db, uid) {
+// Leest eerst de tags, zodat Claude ze met hun uitleg kent nog voor hij iets toevoegt.
+export async function maakServer(db, uid) {
   const st = opslag(db, uid);
-  const server = new McpServer({ name: 'facienda', version: '1.0.0' }, {
+  const huidigeTags = await st.tags();
+  const gids = tagGids(huidigeTags);
+  const server = new McpServer({ name: 'facienda', version: '1.1.0' }, {
     instructions: 'Facienda is de persoonlijke takenlijst van de gebruiker (Nederlands). Taken hebben een titel, prioriteit P1 (dringend) tot P4 (ooit eens), '
       + 'een optionele datum en tags (#onderwerp, @persoon). Lijsten zijn bewaarde selecties op tags, prioriteit en datum. '
-      + 'Gebruik bij voorkeur bestaande tags; vraag ze op met tags_en_lijsten als je twijfelt. Bevestig na het toevoegen kort wat er op de lijst kwam.',
+      + `${TAGREGELS} Bevestig na het toevoegen kort wat er op de lijst kwam, met de gekozen tags en datum.\n\nBestaande tags:\n${gids}`,
   });
 
   server.registerTool('taken_toevoegen', {
     title: 'Taken toevoegen aan Facienda',
     description: 'Zet een of meer taken op de takenlijst van de gebruiker. Ze verschijnen meteen in de Facienda-app. '
-      + `Vandaag is ${weekdag(vandaag())} ${vandaag()} (Belgische tijd); reken "morgen", "vrijdag" enz. zelf om naar JJJJ-MM-DD.`,
+      + `Vandaag is ${weekdag(vandaag())} ${vandaag()} (Belgische tijd); reken "morgen", "vrijdag", "over drie weken" enz. zelf om naar JJJJ-MM-DD.\n\n`
+      + `${TAGREGELS}\n\nBestaande tags (met uitleg wanneer ze gebruikt worden):\n${gids}`,
     inputSchema: {
       taken: z.array(z.object({
         titel: z.string().min(1).max(200).describe('Korte titel in het Nederlands, beginnend met wat er moet gebeuren. Zonder tags, datum of prioriteit.'),
         notities: z.string().max(5000).optional().describe('Extra uitleg, links of context. Weglaten als er niets extra is.'),
         prio: z.number().int().min(1).max(4).optional().describe('1 = dringend, 2 = belangrijk, 3 = normaal (standaard), 4 = ooit eens.'),
         datum: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Einddatum JJJJ-MM-DD. Weglaten als er geen datum is.'),
-        tags: z.array(z.string().max(41)).max(6).optional().describe('Tags: "@naam" voor een persoon, "#onderwerp" of gewoon "onderwerp" voor de rest. Bestaande tags worden hergebruikt, nieuwe aangemaakt. Liefst hoogstens 3.'),
+        tags: z.array(z.string().max(41)).max(6).optional().describe('Tags: "@naam" voor een persoon, "#onderwerp" of gewoon "onderwerp" voor de rest. Bestaande tags worden hergebruikt, nieuwe aangemaakt. Liefst hoogstens 4.'),
       })).min(1).max(50),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, async ({ taken }) => {
-    const bestaand = await st.tags();
+    const bestaand = huidigeTags;
     const opNaam = new Map(bestaand.map(t => [t.name, t]));
     const nieuweTags = [];
     const tagId = (raw) => {
@@ -198,9 +212,33 @@ export function maakServer(db, uid) {
       .filter(Boolean).join('; ') || 'alle taken';
     const ts = [...tags].sort((x, y) => (x.kind === 'persoon') - (y.kind === 'persoon') || x.name.localeCompare(y.name));
     const ls = [{ name: 'Vandaag', rule: VASTE_LIJSTEN.vandaag.rule, vast: true }, ...[...lists].sort((x, y) => (x.order || 0) - (y.order || 0))];
-    return tekst(`Tags (${tags.length}):\n${ts.map(t => `- ${tagLabel(t)} (${t.kind}, ${telt(t.id)} open)`).join('\n') || '(geen)'}`
+    return tekst(`Tags (${tags.length}):\n${ts.map(t => `- ${tagLabel(t)} (${t.kind}, ${telt(t.id)} open)${t.uitleg ? `: ${t.uitleg}` : ''}`).join('\n') || '(geen)'}`
       + `\n\nLijsten:\n${ls.map(l => `- ${l.name}${l.vast ? ' (vaste lijst)' : ''}: ${regel(l.rule)} · ${open.filter(t => matchRule(t, l.rule || {})).length} open`).join('\n')}`
       + `\n\nIn totaal ${open.length} open taken.`);
+  });
+
+  server.registerTool('tag_instellen', {
+    title: 'Uitleg van een tag instellen in Facienda',
+    description: 'Leg vast wanneer een tag gebruikt moet worden, bv. "#fu: iets wat pas later aandacht vraagt; altijd met de datum waarop het weer opduikt". '
+      + 'Claude volgt die uitleg voortaan bij het toevoegen van taken (ook bij Structureer in de app). Bestaat de tag nog niet, dan wordt hij aangemaakt. '
+      + 'Gebruik dit enkel als de gebruiker zelf vraagt om een tag of zijn betekenis vast te leggen.',
+    inputSchema: {
+      tag: z.string().min(1).max(41).describe('"#naam" of "@persoon".'),
+      uitleg: z.string().max(500).describe('Wanneer de tag past en wat er dan moet gebeuren (datum, prioriteit). Lege tekst wist de uitleg.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async ({ tag, uitleg }) => {
+    const p = leesTag(tag); if (!p) return fout('Geen geldige tagnaam.');
+    const t = huidigeTags.find(x => x.name === p.name);
+    await st.tel(1);
+    const u = uitleg.trim();
+    if (t) {
+      await st.coll('tags').doc(t.id).update({ uitleg: u, updatedAt: now() });
+      return tekst(`${tagLabel(t)}: ${u ? `uitleg bewaard ("${u}")` : 'uitleg gewist'}.`);
+    }
+    const id = newId();
+    await st.coll('tags').doc(id).set({ name: p.name, kind: p.kind, uitleg: u, schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() });
+    return tekst(`Nieuwe tag ${tagLabel(p)} gemaakt${u ? ` met uitleg "${u}"` : ''}.`);
   });
 
   server.registerTool('taak_afvinken', {
@@ -245,7 +283,7 @@ export async function behandelMcp(req, res, { sleutel, uid, db }) {
     res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
     return;
   }
-  const server = maakServer(db, uid);
+  const server = await maakServer(db, uid);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => { transport.close(); server.close(); });
   await server.connect(transport);

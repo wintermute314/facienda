@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.12';
+export const APP_VERSION = '0.3.13';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -297,7 +297,7 @@ function viewTags() {
     <p class="lead">Tik op een tag om hem te hernoemen, samen te voegen of te verwijderen. Taken passen vanzelf mee aan.</p>
     ${tags.map(t => `<button class="row" data-act="edit-tag" data-id="${esc(t.id)}">
       <span class="tag ${t.kind === 'persoon' ? 'per' : ''}">${esc(tagLabel(t.id))}</span>
-      <span class="muted small grow">${esc(t.kind)}</span><span class="cnt">${count(t.id)} open</span></button>`).join('') || '<p class="muted">Nog geen tags. Typ #iets in een nieuwe taak.</p>'}
+      <span class="muted small grow">${esc(t.kind)}${t.uitleg ? ` · ${esc(t.uitleg)}` : ''}</span><span class="cnt">${count(t.id)} open</span></button>`).join('') || '<p class="muted">Nog geen tags. Typ #iets in een nieuwe taak.</p>'}
     <div class="actions col"><button class="btn" data-act="new-tag">Nieuwe tag</button></div>`;
 }
 
@@ -492,12 +492,14 @@ function ask({ title, body = '', fields = [], buttons }) {
   return new Promise((resolve) => {
     const d = $('#dialog');
     d.querySelector('.panel').innerHTML = `<h2>${esc(title)}</h2>${body}
-      ${fields.map(f => f.type === 'select'
+      ${fields.map(f => f.type === 'textarea'
+        ? `<label class="lbl" for="d-${f.k}">${esc(f.label)}</label><textarea id="d-${f.k}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>${f.hint ? `<p class="muted small">${esc(f.hint)}</p>` : ''}`
+        : f.type === 'select'
         ? `<label class="lbl" for="d-${f.k}">${esc(f.label)}</label><select id="d-${f.k}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${v === f.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
         : `<label class="lbl" for="d-${f.k}">${esc(f.label)}</label><input id="d-${f.k}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off">`).join('')}
       <div class="actions">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
     d.hidden = false;
-    setTimeout(() => d.querySelector('input,select')?.focus(), 50);
+    setTimeout(() => d.querySelector('input,select,textarea')?.focus(), 50);
     d.onclick = (e) => {
       const btn = e.target.closest('button[data-i]'); if (!btn) return;
       const vals = {}; fields.forEach(f => vals[f.k] = $('#d-' + f.k).value.trim());
@@ -626,6 +628,9 @@ async function tagMenu(tid) {
   const r = await ask({ title: 'Tag ' + tagLabel(tid), fields: [
     { k: 'name', label: 'Naam', value: t.name },
     { k: 'kind', label: 'Soort', type: 'select', value: t.kind, options: [['onderwerp', 'Onderwerp (#)'], ['persoon', 'Persoon (@)'], ['plaats', 'Plaats (#)'], ['soort', 'Soort werk (#)']] },
+    { k: 'uitleg', label: 'Wanneer gebruiken (voor Claude)', type: 'textarea', value: t.uitleg || '',
+      placeholder: 'bv. Iets wat pas later aandacht vraagt. Altijd met een datum.',
+      hint: 'Claude leest dit bij Structureer en in de connector, en kiest de tag dan zelf als hij past.' },
     { k: 'into', label: 'Samenvoegen met', type: 'select', value: '', options: [['', 'niet samenvoegen'], ...others.map(o => [o.id, tagLabel(o.id)])] },
   ], buttons: [{ label: 'Verwijderen', v: 'del', cls: 'danger' }, { label: 'Annuleren', v: 'no' }, { label: 'Bewaren', v: 'ok', cls: 'primary' }] });
   if (r.action === 'del') { store.deleteTag(tid); toast('Tag verwijderd'); }
@@ -634,7 +639,7 @@ async function tagMenu(tid) {
     const name = r.name.replace(/^[#@]/, '').toLowerCase().replace(/\s+/g, '-');
     const clash = store.findTag(name);
     if (clash && clash.id !== tid) { toast('Die naam bestaat al. Kies “Samenvoegen met”.'); return; }
-    store.updateTag(tid, { name: name || t.name, kind: r.kind });
+    store.updateTag(tid, { name: name || t.name, kind: r.kind, uitleg: r.uitleg.slice(0, 500) });
   }
 }
 
@@ -720,7 +725,7 @@ async function structureCapture() {
   capText = text;
   const btn = $('#addsheet [data-act="structure"]'); if (btn) { btn.disabled = true; btn.textContent = '✨ Claude leest mee…'; }
   try {
-    const tasks = await store.structure(text, [...state.tags.values()].map(t => ({ name: t.name, kind: t.kind })));
+    const tasks = await store.structure(text, [...state.tags.values()].map(t => ({ name: t.name, kind: t.kind, uitleg: t.uitleg || '' })));
     if ($('#addsheet').hidden) return;
     if (!tasks.length) { toast('Claude vond geen taken in deze tekst.'); renderAdd(); return; }
     const listTags = listTagIds().map(id => ({ name: tagRef(id).name, kind: tagRef(id).kind, isNew: false }));

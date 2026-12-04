@@ -53,7 +53,7 @@ const SCHEMA = {
 };
 
 function systemPrompt({ today, weekday, tags }) {
-  const lijst = tags.length ? tags.map(t => `- ${t.name} (${t.kind})`).join('\n') : '(nog geen tags)';
+  const lijst = tags.length ? tags.map(t => `- ${t.name} (${t.kind})${t.uitleg ? `: ${t.uitleg}` : ''}`).join('\n') : '(nog geen tags)';
   return `Je zet een gedicteerde of getypte notitie om in taken voor een persoonlijke takenlijst. Vandaag is ${weekday} ${today}.
 
 Regels:
@@ -61,7 +61,8 @@ Regels:
 - Verbeter duidelijke dicteerfouten en laat stopwoorden weg. Verzin geen taken die niet in de tekst staan.
 - Prioriteit 1 tot 4: 1 = dringend, 2 = belangrijk, 3 = normaal, 4 = ooit eens. Standaard 3. "dringend", "asap", "absoluut vandaag" geeft 1. Expliciet "P2", "prioriteit twee" volg je letterlijk.
 - Datum: reken woorden als "morgen", "vrijdag", "volgende week dinsdag", "eind deze maand" om naar JJJJ-MM-DD ten opzichte van vandaag. Een weekdag zonder meer is de eerstvolgende (vandaag niet meegeteld). Geen datum genoemd: lege string.
-- Tags: gebruik bij voorkeur bestaande tags. Een naam van een persoon koppel je aan de bestaande persoon-tag als die bestaat. Bellen, mailen, lezen en dergelijke horen bij de soort-tags als die bestaan. Maak enkel een nieuwe tag als het duidelijk een terugkerend onderwerp of een persoon is. Hoogstens 3 tags per taak. Tagnamen in kleine letters, één woord.
+- Tags: gebruik bij voorkeur bestaande tags. Een naam van een persoon koppel je aan de bestaande persoon-tag als die bestaat. Bellen, mailen, lezen en dergelijke horen bij de soort-tags als die bestaan. Maak enkel een nieuwe tag als het duidelijk een terugkerend onderwerp of een persoon is. Hoogstens 4 tags per taak. Tagnamen in kleine letters, één woord.
+- Staat er bij een tag uitleg (na de dubbele punt), volg die dan: kies de tag zelf als de taak eraan voldoet, ook als de tag niet genoemd wordt, en volg wat de uitleg zegt over datum of prioriteit.
 - Notities enkel als de tekst extra uitleg geeft die niet in de titel past.
 
 Bestaande tags:
@@ -78,7 +79,7 @@ export const structureer = onCall(
     const d = request.data || {};
     const text = String(d.text || '').trim().slice(0, 8000);
     if (!text) throw new HttpsError('invalid-argument', 'Geen tekst.');
-    const tags = Array.isArray(d.tags) ? d.tags.slice(0, 500).map(t => ({ name: String(t.name || '').slice(0, 40), kind: String(t.kind || 'onderwerp') })) : [];
+    const tags = Array.isArray(d.tags) ? d.tags.slice(0, 500).map(t => ({ name: String(t.name || '').slice(0, 40), kind: String(t.kind || 'onderwerp'), uitleg: String(t.uitleg || '').slice(0, 500) })) : [];
     const today = /^\d{4}-\d{2}-\d{2}$/.test(d.today || '') ? d.today : new Date().toISOString().slice(0, 10);
     const weekday = String(d.weekday || '').slice(0, 12);
 
@@ -113,7 +114,7 @@ export const structureer = onCall(
       notes: String(t.notes || '').trim(),
       prio: [1, 2, 3, 4].includes(t.prio) ? t.prio : 3,
       due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
-      tags: (t.tags || []).slice(0, 3).map(g => {
+      tags: (t.tags || []).slice(0, 4).map(g => {
         const name = String(g.name || '').toLowerCase().replace(/^[@#]/, '').trim();
         return { name, kind: g.kind, isNew: !known.has(name) };
       }).filter(g => g.name),

@@ -1,10 +1,10 @@
-# Datamodel Facienda (schema 1.0)
+# Datamodel Facienda (schema 1.1)
 
 Alle gegevens staan in Firestore onder de Google-account van de gebruiker: `users/{uid}/…`.
 Niemand anders kan ze lezen of schrijven (zie `firestore.rules`). Firestore houdt een kopie op de gsm,
 dus de app werkt ook offline en synchroniseert zodra er weer verbinding is.
 
-Elk document heeft `schemaVersion` (nu `"1.0"`), `createdAt` en `updatedAt`.
+Elk document heeft `schemaVersion` (nu `"1.1"`), `createdAt` en `updatedAt`.
 Minor-versies (1.0 → 1.1) voegen alleen velden toe. De app negeert velden die ze niet kent.
 
 ## Het idee in één alinea
@@ -34,6 +34,7 @@ moet kopiëren of verplaatsen. Daarnaast kan je **taken aan elkaar koppelen** ("
 |---|---|---|
 | `name` | string | Naam zonder `#` of `@`, kleine letters |
 | `kind` | `"onderwerp"` \| `"persoon"` \| `"plaats"` \| `"soort"` | Soort tag. Personen tonen als `@naam`, de rest als `#naam`. |
+| `uitleg` | string, optioneel (sinds 1.1) | Wanneer de tag past, in gewone taal, bv. "iets wat pas later aandacht vraagt; altijd met datum". Claude volgt dit bij Structureer en in de connector. |
 
 Een tag hernoemen verandert alleen dit document. Taken verwijzen naar de id, dus ze passen vanzelf mee aan.
 
