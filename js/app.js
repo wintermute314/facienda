@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.14';
+export const APP_VERSION = '0.3.15';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -42,6 +42,8 @@ kerstAuto();
 function applyPrefs() {
   document.documentElement.dataset.size = pref.get('size', 'groot');
   document.documentElement.dataset.style = pref.get('style', 'zon');
+  const kleur = pref.get('style', 'zon') === 'kerst' ? '#173f2c' : '#e2603f'; // statusbalk volgt de groene kerstkop
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', kleur);
 }
 applyPrefs();
 
