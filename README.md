@@ -29,7 +29,7 @@ Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 | `vendor/firebase.js` | Firebase-SDK als één bestand (zie hieronder) |
 | `firestore.rules` | Beveiliging: enkel de eigenaar leest en schrijft zijn eigen gegevens |
 | `sw.js` | Service worker voor offline gebruik |
-| `functions/` | Firebase-functie `structureer`: roept Claude aan met de geheime API-sleutel |
+| `functions/` | Firebase-functies: `structureer` (roept Claude aan met de geheime API-sleutel) en `mcp` (connector voor Claude, code in `functions/mcp.js`) |
 | `firebase.json`, `.firebaserc` | Instellingen voor `firebase deploy` |
 | `tools/` | Tests en het script voor `vendor/firebase.js` |
 
@@ -65,6 +65,42 @@ firebase deploy --only functions
 
 `functions/.env.*` staat in `.gitignore`. De functie gebruikt het model `claude-haiku-5-5`, telt het gebruik per dag
 in `users/<uid>/meta/gebruik` en stopt na 200 oproepen per dag.
+
+## Taken toevoegen vanuit Claude (connector)
+
+De functie `mcp` maakt van Facienda een eigen connector voor claude.ai. Daarna kan je in elke chat met Claude
+(ook in de gsm-app) zeggen "zet *bel de loodgieter* op mijn lijst voor morgen", en staat de taak meteen in Facienda.
+Claude kan ook taken opzoeken ("wat staat er vandaag op mijn lijst?") en afvinken.
+
+| Tool | Wat het doet |
+|---|---|
+| `taken_toevoegen` | Een of meer taken met titel, notities, prioriteit, datum en tags. Bestaande tags worden hergebruikt, nieuwe aangemaakt (`@naam` = persoon). |
+| `taken_opvragen` | Open (of afgevinkte) taken, te filteren op lijst, tags, tekst, datum en prioriteit. |
+| `tags_en_lijsten` | Alle tags en lijsten met het aantal open taken. |
+| `taak_afvinken` | Een taak afvinken of terug open zetten. |
+
+Er is geen verwijder-tool: Claude kan niets wissen.
+
+**Beveiliging.** Het adres van de connector bevat een lange geheime sleutel (`/mcp/<sleutel>`). Zonder de juiste sleutel
+antwoordt de functie "Not found". De sleutel staat als geheim `FACIENDA_MCP_SLEUTEL` bij Google, niet in deze repo.
+De functie schrijft enkel in de gegevens van `TOEGELATEN_UID` en stopt na 300 wijzigingen per dag (teller in `users/<uid>/meta/mcp`).
+Behandel het volledige adres dus als een wachtwoord. Uitgelekt? Maak een nieuwe sleutel (stap 2 en 3), deploy opnieuw en
+vervang het adres in Claude.
+
+**Installeren**, eenmalig, op de computer waar ook `structureer` gedeployed werd:
+
+```
+git pull
+cd functions && npm install && cd ..
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # 1. maakt een sleutel; kopieer hem
+firebase functions:secrets:set FACIENDA_MCP_SLEUTEL                         # 2. plak de sleutel
+firebase deploy --only functions:mcp                                        # 3. zet de functie online
+```
+
+Voeg daarna in claude.ai de connector toe: Instellingen › Connectors › Eigen connector toevoegen.
+Naam `Facienda`, adres `https://europe-west1-facienda-360b6.cloudfunctions.net/mcp/<sleutel>`, zonder aanmelding (geen OAuth).
+
+**Testen** zonder Firebase: `cd functions && npm test` (nep-Firestore en de echte MCP-client).
 
 ## Beveiliging
 

@@ -50,6 +50,11 @@ Een tag hernoemen verandert alleen dit document. Taken verwijzen naar de id, dus
 | `rule.when` | `null` \| `"te-laat"` \| `"vandaag"` \| `"week"` \| `"geen-datum"` | Datumfilter |
 | `tagId` | string of `null` | Niet meer gebruikt sinds app 0.2.0, altijd `null` |
 
+## `meta/…`
+
+Tellers van de Firebase-functies, niet zichtbaar in de app: `meta/gebruik` (structureer) en `meta/mcp`
+(wijzigingen via de Claude-connector: `dag`, `aantal`, `laatst`).
+
 ## Snelle notatie bij het invoeren
 
 Tot de structurering door Claude er is, herkent de app zelf:
