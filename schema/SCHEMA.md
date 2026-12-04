@@ -1,11 +1,11 @@
-# Datamodel Facienda (schema 1.1)
+# Datamodel Facienda (schema 1.2)
 
 Alle gegevens staan in Firestore onder de Google-account van de gebruiker: `users/{uid}/…`.
 Niemand anders kan ze lezen of schrijven (zie `firestore.rules`). Firestore houdt een kopie op de gsm,
 dus de app werkt ook offline en synchroniseert zodra er weer verbinding is.
 
-Elk document heeft `schemaVersion` (nu `"1.1"`), `createdAt` en `updatedAt`.
-Minor-versies (1.0 → 1.1) voegen alleen velden toe. De app negeert velden die ze niet kent.
+Elk document heeft `schemaVersion` (nu `"1.2"`), `createdAt` en `updatedAt`.
+Minor-versies (1.0 → 1.1 → 1.2) voegen alleen velden toe. De app negeert velden die ze niet kent.
 
 ## Het idee in één alinea
 
@@ -25,6 +25,7 @@ moet kopiëren of verplaatsen. Daarnaast kan je **taken aan elkaar koppelen** ("
 | `due` | `"JJJJ-MM-DD"` of `null` | Einddatum |
 | `done` | boolean | Afgevinkt |
 | `doneAt` | timestamp of `null` | Wanneer afgevinkt |
+| `star` | boolean, optioneel (sinds 1.2) | Ster: de gebruiker heeft de taak gemarkeerd. Ontbreekt = geen ster. |
 | `links` | string[] | Id's van gekoppelde taken. Een koppeling staat altijd aan beide kanten. |
 | `source` | string | Optioneel: de oorspronkelijk gedicteerde tekst |
 
@@ -48,6 +49,7 @@ Een tag hernoemen verandert alleen dit document. Taken verwijzen naar de id, dus
 | `rule.any` | string[] | Groene tags, taak moet er minstens één hebben (leeg = geen voorwaarde) |
 | `rule.none` | string[] | Rode tags, taak mag er geen van hebben |
 | `rule.prio` | number[] | Alleen deze prioriteiten (leeg = alle) |
+| `rule.star` | boolean, optioneel (sinds 1.2) | `true` = alleen taken met een ster |
 | `rule.when` | `null` \| `"te-laat"` \| `"vandaag"` \| `"week"` \| `"geen-datum"` | Datumfilter |
 | `tagId` | string of `null` | Niet meer gebruikt sinds app 0.2.0, altijd `null` |
 

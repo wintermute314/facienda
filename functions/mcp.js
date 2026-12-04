@@ -1,12 +1,12 @@
 // MCP-server voor Facienda: laat Claude (claude.ai, als eigen connector) taken toevoegen,
-// opzoeken en afvinken in Firestore. Volgt schema/SCHEMA.md (schema 1.0).
+// opzoeken en afvinken in Firestore. Volgt schema/SCHEMA.md (schema 1.2).
 // index.js maakt er een Firebase-functie van; behandelMcp controleert de sleutel en beantwoordt één verzoek.
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = '1.1';
+export const SCHEMA_VERSION = '1.2';
 const TIJDZONE = 'Europe/Brussels';
 const MAX_SCHRIJF_PER_DAG = 300;
 const WANNEER = ['te-laat', 'vandaag', 'week', 'geen-datum'];
@@ -45,6 +45,7 @@ export function matchRule(t, r = {}) {
   if ((r.any || []).length && !(r.any || []).some(x => tg.includes(x))) return false;
   if ((r.none || []).some(x => tg.includes(x))) return false;
   if ((r.prio || []).length && !r.prio.includes(t.prio || 4)) return false;
+  if (r.star && !t.star) return false;
   return matchWhen(t, r.when);
 }
 const VASTE_LIJSTEN = { vandaag: { name: 'Vandaag', rule: { when: 'vandaag' } } };
@@ -76,6 +77,7 @@ function opslag(db, uid) {
 const tagLabel = (t) => (t.kind === 'persoon' ? '@' : '#') + t.name;
 function taakRegel(t, tagsById) {
   const delen = [`P${t.prio || 3}`];
+  if (t.star) delen.push('★ ster');
   if (t.due) delen.push(`datum ${t.due}`);
   const tg = (t.tagIds || []).map(id => tagsById.get(id)).filter(Boolean).map(tagLabel);
   if (tg.length) delen.push(tg.join(' '));
@@ -101,9 +103,9 @@ export async function maakServer(db, uid) {
   const st = opslag(db, uid);
   const huidigeTags = await st.tags();
   const gids = tagGids(huidigeTags);
-  const server = new McpServer({ name: 'facienda', version: '1.1.0' }, {
+  const server = new McpServer({ name: 'facienda', version: '1.2.0' }, {
     instructions: 'Facienda is de persoonlijke takenlijst van de gebruiker (Nederlands). Taken hebben een titel, prioriteit P1 (dringend) tot P4 (ooit eens), '
-      + 'een optionele datum en tags (#onderwerp, @persoon). Lijsten zijn bewaarde selecties op tags, prioriteit en datum. '
+      + 'een optionele datum, tags (#onderwerp, @persoon) en eventueel een ster (gemarkeerd). Lijsten zijn bewaarde selecties op tags, prioriteit en datum. '
       + `${TAGREGELS} Bevestig na het toevoegen kort wat er op de lijst kwam, met de gekozen tags en datum.\n\nBestaande tags:\n${gids}`,
   });
 
@@ -118,6 +120,7 @@ export async function maakServer(db, uid) {
         notities: z.string().max(5000).optional().describe('Extra uitleg, links of context. Weglaten als er niets extra is.'),
         prio: z.number().int().min(1).max(4).optional().describe('1 = dringend, 2 = belangrijk, 3 = normaal (standaard), 4 = ooit eens.'),
         datum: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Einddatum JJJJ-MM-DD. Weglaten als er geen datum is.'),
+        ster: z.boolean().optional().describe('true = taak krijgt een ster (gemarkeerd). Enkel als de gebruiker dat vraagt.'),
         tags: z.array(z.string().max(41)).max(6).optional().describe('Tags: "@naam" voor een persoon, "#onderwerp" of gewoon "onderwerp" voor de rest. Bestaande tags worden hergebruikt, nieuwe aangemaakt. Liefst hoogstens 4.'),
       })).min(1).max(50),
     },
@@ -140,7 +143,7 @@ export async function maakServer(db, uid) {
       data: {
         title: k.titel.trim(), notes: (k.notities || '').trim(),
         tagIds: [...new Set((k.tags || []).map(tagId).filter(Boolean))],
-        prio: k.prio || 3, due: k.datum || null, done: false, doneAt: null, links: [], source: '',
+        prio: k.prio || 3, due: k.datum || null, ...(k.ster ? { star: true } : {}), done: false, doneAt: null, links: [], source: '',
         schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now(),
       },
     }));
@@ -165,6 +168,7 @@ export async function maakServer(db, uid) {
       zoek: z.string().max(100).optional().describe('Tekst die in de titel of notities moet staan.'),
       wanneer: z.enum(WANNEER).optional().describe('te-laat, vandaag (vandaag of vroeger), week (binnen 7 dagen of vroeger), geen-datum.'),
       prio: z.array(z.number().int().min(1).max(4)).max(4).optional().describe('Enkel deze prioriteiten.'),
+      ster: z.boolean().optional().describe('true = enkel taken met een ster.'),
       afgevinkt: z.boolean().optional().describe('true = enkel afgevinkte taken tonen. Standaard enkel open taken.'),
       max: z.number().int().min(1).max(300).optional().describe('Hoeveel taken hoogstens (standaard 100).'),
     },
@@ -190,6 +194,7 @@ export async function maakServer(db, uid) {
     if (a.zoek) { const q = a.zoek.toLowerCase(); pool = pool.filter(t => `${t.title} ${t.notes || ''}`.toLowerCase().includes(q)); }
     if (a.wanneer) pool = pool.filter(t => matchWhen(t, a.wanneer));
     if (a.prio?.length) pool = pool.filter(t => a.prio.includes(t.prio || 3));
+    if (a.ster) { pool = pool.filter(t => t.star); kop += ' met ster'; }
     pool.sort((x, y) => (x.prio || 3) - (y.prio || 3) || (x.due || '9999').localeCompare(y.due || '9999') || (x.title || '').localeCompare(y.title || ''));
     const max = a.max || 100;
     const regels = pool.slice(0, max).map(t => taakRegel(t, byId));
@@ -208,7 +213,7 @@ export async function maakServer(db, uid) {
     const telt = (id) => open.filter(t => (t.tagIds || []).includes(id)).length;
     const namen = (ids) => (ids || []).map(id => byId.get(id)).filter(Boolean).map(tagLabel).join(' ');
     const regel = (r = {}) => [r.all?.length && `moet: ${namen(r.all)}`, r.any?.length && `minstens één van: ${namen(r.any)}`,
-      r.none?.length && `zonder: ${namen(r.none)}`, r.prio?.length && `prio ${r.prio.map(p => 'P' + p).join(' ')}`, r.when && `datum: ${r.when}`]
+      r.none?.length && `zonder: ${namen(r.none)}`, r.prio?.length && `prio ${r.prio.map(p => 'P' + p).join(' ')}`, r.star && 'met ster', r.when && `datum: ${r.when}`]
       .filter(Boolean).join('; ') || 'alle taken';
     const ts = [...tags].sort((x, y) => (x.kind === 'persoon') - (y.kind === 'persoon') || x.name.localeCompare(y.name));
     const ls = [{ name: 'Vandaag', rule: VASTE_LIJSTEN.vandaag.rule, vast: true }, ...[...lists].sort((x, y) => (x.order || 0) - (y.order || 0))];
@@ -257,6 +262,24 @@ export async function maakServer(db, uid) {
     await st.tel(1);
     await ref.update({ done: klaar, doneAt: klaar ? now() : null, updatedAt: now() });
     return tekst(`${klaar ? 'Afgevinkt' : 'Terug open gezet'}: ${snap.data().title}`);
+  });
+
+  server.registerTool('ster_zetten', {
+    title: 'Ster geven of weghalen in Facienda',
+    description: 'Geef een taak een ster (markeren) of haal de ster weg. Zoek eerst de id op met taken_opvragen.',
+    inputSchema: {
+      id: z.string().min(1).max(40).describe('De id van de taak, uit taken_opvragen.'),
+      ster: z.boolean().optional().describe('true = ster geven (standaard), false = ster weghalen.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async ({ id, ster = true }) => {
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) return fout('Ongeldige id.');
+    const ref = st.coll('tasks').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return fout('Geen taak met die id. Vraag de taken eerst op met taken_opvragen.');
+    await st.tel(1);
+    await ref.update({ star: ster, updatedAt: now() });
+    return tekst(`${ster ? 'Ster gegeven' : 'Ster weggehaald'}: ${snap.data().title}`);
   });
 
   return server;
