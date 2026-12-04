@@ -1,7 +1,11 @@
-// Firebase-functie "structureer": zet gedicteerde of getypte tekst om in taken via Claude.
-// De API-sleutel staat als geheim in Google (firebase functions:secrets:set ANTHROPIC_API_KEY),
-// nooit in deze repo. Enkel de eigenaar (TOEGELATEN_UID in functions/.env.<project>) mag ze gebruiken.
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+// Firebase-functies van Facienda.
+// - "structureer": zet gedicteerde of getypte tekst om in taken via Claude.
+//   De API-sleutel staat als geheim in Google (firebase functions:secrets:set ANTHROPIC_API_KEY),
+//   nooit in deze repo. Enkel de eigenaar (TOEGELATEN_UID in functions/.env.<project>) mag ze gebruiken.
+// - "mcp": eigen connector voor claude.ai, zodat Claude taken kan toevoegen en opvragen (zie mcp.js).
+//   Beveiligd met een lange geheime sleutel in het adres (geheim FACIENDA_MCP_SLEUTEL).
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
+import { behandelMcp } from './mcp.js';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -9,6 +13,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 initializeApp();
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+const FACIENDA_MCP_SLEUTEL = defineSecret('FACIENDA_MCP_SLEUTEL');
 const TOEGELATEN_UID = defineString('TOEGELATEN_UID');
 const MAX_PER_DAG = 200;
 const MODEL = 'claude-haiku-5-5';
@@ -114,5 +119,19 @@ export const structureer = onCall(
       }).filter(g => g.name),
     })).filter(t => t.title);
     return { tasks, usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
+  },
+);
+
+// ---------- connector voor Claude (MCP) ----------
+// Adres: https://europe-west1-<project>.cloudfunctions.net/mcp/<sleutel>
+export const mcp = onRequest(
+  { region: 'europe-west1', secrets: [FACIENDA_MCP_SLEUTEL], timeoutSeconds: 60, memory: '256MiB', maxInstances: 2, invoker: 'public' },
+  async (req, res) => {
+    try {
+      await behandelMcp(req, res, { sleutel: FACIENDA_MCP_SLEUTEL.value(), uid: TOEGELATEN_UID.value(), db: getFirestore() });
+    } catch (e) {
+      console.error(e);
+      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Interne fout.' }, id: null });
+    }
   },
 );
