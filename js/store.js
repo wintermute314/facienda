@@ -4,7 +4,7 @@
 import { firebaseConfig } from './config.js';
 import { addDays, isoDate, DEFAULT_PRIO, WEEKDAYS, parseQuick, matchExistingTags } from './parse.js';
 
-export const SCHEMA_VERSION = '1.1';
+export const SCHEMA_VERSION = '1.2';
 export const state = { tasks: new Map(), tags: new Map(), lists: new Map(), user: null, mode: firebaseConfig ? 'firebase' : 'demo', ready: false };
 
 let listeners = [];
@@ -68,7 +68,7 @@ function demoSeed() {
     tk('t2', 'Ives bellen over de laadpaal', ['laadpaal', 'bellen', 'ives'], 1, addDays(t0, 0), { links: ['t3'] }),
     tk('t3', 'Offerte Opteco nakijken', ['laadpaal', 'offertes'], 2, addDays(t0, 0), { links: ['t2'] }),
     tk('t4', 'Tandarts bellen voor afspraak', ['bellen'], 2, addDays(t0, 1)),
-    tk('t5', 'Kerstmenu kiezen met Griet', ['huis', 'griet'], 3, addDays(t0, 6)),
+    tk('t5', 'Kerstmenu kiezen met Griet', ['huis', 'griet'], 3, addDays(t0, 6), { star: true }),
     tk('t6', 'Dakgoot laten reinigen', ['huis'], 4, null),
     tk('t7', 'Boek terugbrengen naar de bib', ['lezen'], 4, addDays(t0, -1), { done: true, doneAt: now() }),
   ];

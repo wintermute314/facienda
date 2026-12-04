@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.15';
+export const APP_VERSION = '0.3.16';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -52,11 +52,12 @@ applyPrefs();
 const PRIO_DEFAULT = [1, 2, 3];
 // when: één keuze (vandaag, week, te-laat, geen-datum, afgevinkt). tags = groen (moet erin), exc = rood (eruit).
 // mode: bij meerdere groene tags 'all' (taak heeft ze allemaal) of 'any' (minstens één).
-const filter = { when: null, tags: [], exc: [], mode: 'all', prio: [...PRIO_DEFAULT], q: '' };
+// star: alleen taken met een ster.
+const filter = { when: null, tags: [], exc: [], mode: 'all', prio: [...PRIO_DEFAULT], q: '', star: false };
 const prioIsDefault = () => filter.prio.join() === PRIO_DEFAULT.join();
 const listOwnsPrio = () => !!(currentList()?.rule?.prio || []).length;
-const filterEmpty = () => !filter.when && !filter.tags.length && !filter.exc.length && prioIsDefault() && !filter.q;
-function clearFilter() { filter.when = null; filter.tags = []; filter.exc = []; filter.mode = 'all'; filter.prio = [...PRIO_DEFAULT]; filter.q = ''; }
+const filterEmpty = () => !filter.when && !filter.tags.length && !filter.exc.length && prioIsDefault() && !filter.q && !filter.star;
+function clearFilter() { filter.when = null; filter.tags = []; filter.exc = []; filter.mode = 'all'; filter.prio = [...PRIO_DEFAULT]; filter.q = ''; filter.star = false; }
 const WHEN_OPTS = [['', 'Alles', 'Alles'], ['vandaag', 'Vandaag (ook te laat)', 'Vandaag'], ['week', 'Deze week', 'Week'], ['te-laat', 'Te laat', 'Te laat'],
   ['geen-datum', 'Zonder datum', 'Geen datum'], ['afgevinkt', 'Afgevinkt', 'Afgevinkt']];
 const PRIO_NAMES = { 1: 'dringend', 2: 'belangrijk', 3: 'normaal', 4: 'ooit eens' };
@@ -77,6 +78,7 @@ function matchRule(t, r) {
   if ((r.any || []).length && !(r.any || []).some(x => tg.includes(x))) return false;
   if ((r.none || []).some(x => tg.includes(x))) return false;
   if ((r.prio || []).length && !r.prio.includes(t.prio || 4)) return false;
+  if (r.star && !t.star) return false;
   return matchWhen(t, r.when);
 }
 function matchFilter(t) {
@@ -86,7 +88,7 @@ function matchFilter(t) {
   // P4 staat standaard uit, maar een P4-taak die vandaag of vroeger moest gebeuren toont de app toch.
   // Een lijst met een eigen prioriteit (bv. een P4-lijst) beslist daar zelf over, zolang je de knop niet aanraakt.
   const prio = prioIsDefault() && (listOwnsPrio() || (!t.done && t.due && t.due <= today())) ? [] : filter.prio;
-  if (!matchRule(t, { ...green, none: filter.exc, prio, when: doneView ? null : filter.when })) return false;
+  if (!matchRule(t, { ...green, none: filter.exc, prio, star: filter.star, when: doneView ? null : filter.when })) return false;
   if (filter.q) {
     const q = filter.q.toLowerCase();
     const hay = (t.title + ' ' + (t.notes || '') + ' ' + (t.tagIds || []).map(tagLabel).join(' ')).toLowerCase();
@@ -131,7 +133,12 @@ function taskRow(t) {
         ${links ? `<span class="lk">🔗 ${links}</span>` : ''}
       </span>
     </div>
+    ${selecting ? '' : starBtn(t)}
   </article>`;
+}
+// Ster: tik om een taak te markeren; filteren kan via de trechter (“Met ster”).
+function starBtn(t) {
+  return `<button class="star ${t.star ? 'on' : ''}" data-act="star" data-id="${esc(t.id)}" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Ster weghalen' : 'Ster geven'}">${t.star ? '★' : '☆'}</button>`;
 }
 
 function groupedList(tasks) {
@@ -240,6 +247,9 @@ function renderFilterScreen() {
       ${filter.q ? '<button class="btn sm ghost" data-act="fs-q-clear" aria-label="Zoektekst wissen">✕</button>' : ''}</div>
     <span class="lbl">📅 Datum · één keuze</span>
     <div class="filters">${WHEN_OPTS.map(([v, , s]) => `<button class="chip ${(filter.when || '') === v ? 'on' : ''}" data-act="pick-when" data-v="${v}">${s}</button>`).join('')}</div>
+    <span class="lbl">★ Ster</span>
+    <div class="filters"><button class="chip ${filter.star ? '' : 'on'}" data-act="star-filter" data-v="">Alle taken</button>
+      <button class="chip ${filter.star ? 'on' : ''}" data-act="star-filter" data-v="1">★ Met ster</button></div>
     <span class="lbl">⚑ Prioriteit · meerdere</span>
     <div class="filters">${[1, 2, 3, 4].map(p => `<button class="chip ${filter.prio.includes(p) ? 'on' : ''}" data-act="prio-filter" data-v="${p}" aria-pressed="${filter.prio.includes(p)}">P${p}</button>`).join('')}</div>
     <span class="lbl">🏷 Tags · groen erin, rood eruit</span>
@@ -266,7 +276,7 @@ function saveFilterAsList() {
   if (!name) { toast('Geef de lijst eerst een naam.'); $('#fs-name')?.focus(); return; }
   const when = filter.when && filter.when !== 'afgevinkt' ? filter.when : null;
   const rule = { all: filter.mode === 'all' ? [...filter.tags] : [], any: filter.mode === 'any' ? [...filter.tags] : [], none: [...filter.exc],
-    prio: filter.prio.length === 4 ? [] : [...filter.prio], when };
+    prio: filter.prio.length === 4 ? [] : [...filter.prio], when, star: filter.star };
   const lid = store.addList({ name, rule, tagId: null });
   $('#filtersheet').hidden = true; clearFilter(); location.hash = '#/lijst/' + lid; toast('Lijst bewaard');
 }
@@ -298,6 +308,7 @@ function ruleText(r = {}) {
   if ((r.any || []).length) parts.push(r.any.map(tagLabel).join(' of '));
   if ((r.none || []).length) parts.push('zonder ' + r.none.map(tagLabel).join(', '));
   if ((r.prio || []).length) parts.push(prioText(r.prio));
+  if (r.star) parts.push('met ster');
   if (r.when) parts.push({ vandaag: 'tot vandaag', week: 'deze week', 'te-laat': 'te laat', 'geen-datum': 'zonder datum' }[r.when]);
   return parts.join(' · ') || 'alle taken';
 }
@@ -364,14 +375,14 @@ function openListEditor(lid, preset = {}) {
   const r = l?.rule || {};
   const any = (r.any || []).length > 0 && !(r.all || []).length;
   draft = l ? { id: lid, name: l.name, inc: [...(any ? r.any : r.all || [])], exc: [...(r.none || [])], mode: any ? 'any' : 'all',
-      prio: (r.prio || []).length ? [...r.prio] : [1, 2, 3, 4], when: r.when || null }
+      prio: (r.prio || []).length ? [...r.prio] : [1, 2, 3, 4], when: r.when || null, star: !!r.star }
     : { id: null, name: preset.name || '', inc: preset.inc || [], exc: preset.exc || [], mode: 'all', prio: preset.prio || [1, 2, 3, 4], when: preset.when || null };
   renderListEditor();
   $('#listsheet').hidden = false;
 }
 function draftRule() {
   return { all: draft.mode === 'all' ? [...draft.inc] : [], any: draft.mode === 'any' ? [...draft.inc] : [], none: [...draft.exc],
-    prio: draft.prio.length === 4 ? [] : [...draft.prio], when: draft.when };
+    prio: draft.prio.length === 4 ? [] : [...draft.prio], when: draft.when, star: !!draft.star };
 }
 function renderListEditor() {
   const panel = $('#listsheet .panel');
@@ -391,6 +402,9 @@ function renderListEditor() {
     ${draft.inc.length > 1 ? `<span class="lbl">Bij meerdere groene tags</span>
     <div class="filters"><button class="chip ${draft.mode === 'all' ? 'on' : ''}" data-act="le-mode" data-v="all">Taak heeft ze allemaal</button>
       <button class="chip ${draft.mode === 'any' ? 'on' : ''}" data-act="le-mode" data-v="any">Minstens één ervan</button></div>` : ''}
+    <span class="lbl">Ster</span>
+    <div class="filters"><button class="chip ${draft.star ? '' : 'on'}" data-act="le-star" data-v="">Alle taken</button>
+      <button class="chip ${draft.star ? 'on' : ''}" data-act="le-star" data-v="1">★ Enkel met ster</button></div>
     <span class="lbl">Prioriteit</span>
     <div class="filters">${[1, 2, 3, 4].map(n => `<button class="chip ${draft.prio.includes(n) ? 'on' : ''}" data-act="le-prio" data-v="${n}">P${n}</button>`).join('')}</div>
     <span class="lbl">Datum</span>
@@ -422,7 +436,8 @@ function openTask(id) {
   const others = [...state.tasks.values()].filter(x => x.id !== id && !x.done && !(t.links || []).includes(x.id)).sort(sortTasks);
   sheet.querySelector('.panel').innerHTML = `
     <div class="sheet-head"><button class="btn primary" data-close>💾 Bewaar</button>
-      <button class="btn outline" data-act="sheet-done">${t.done ? '↺ Terugzetten' : '✓ Afvinken'}</button></div>
+      <button class="btn outline" data-act="sheet-done">${t.done ? '↺ Terugzetten' : '✓ Afvinken'}</button>
+      <button class="btn outline star-btn ${t.star ? 'on' : ''}" data-act="sheet-star" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Ster weghalen' : 'Ster geven'}">${t.star ? '★' : '☆'}</button></div>
     <label class="lbl" for="e-title">Taak</label>
     <textarea id="e-title" rows="2">${esc(t.title)}</textarea>
     <label class="lbl" for="e-notes">Uitleg</label>
@@ -558,6 +573,7 @@ async function act(a, el, e) {
   switch (a) {
     case 'toggle': e.stopPropagation(); { const wasDone = state.tasks.get(id).done; store.setDone(id, !wasDone);
       toast(wasDone ? 'Teruggezet' : 'Afgevinkt', () => store.setDone(id, wasDone)); } break;
+    case 'star': e.stopPropagation(); store.updateTask(id, { star: !state.tasks.get(id).star }); break;
     case 'open': openTask(id); break;
     case 'pick': selected.has(id) ? selected.delete(id) : selected.add(id); render(); break;
     case 'filter-tag': e.stopPropagation();
@@ -578,6 +594,7 @@ async function act(a, el, e) {
       else if (filter.exc.includes(id)) filter.exc = filter.exc.filter(x => x !== id);
       else filter.tags = [...filter.tags, id];
       refresh(); break;
+    case 'star-filter': filter.star = !!el.dataset.v; refresh(); break;
     case 'fs-mode': filter.mode = el.dataset.v; refresh(); break;
     case 'fs-save': saveFilterAsList(); break;
     case 'filter-screen': openFilterScreen(); break;
@@ -601,6 +618,7 @@ async function act(a, el, e) {
     case 'list-info': { const l = BUILTIN[el.dataset.id]; await ask({ title: 'Lijst ' + l.name, body: `<p class="muted small">Vaste lijst, zit in de app zelf.</p>${l.uitleg.map(x => `<p>${esc(x)}</p>`).join('')}`, buttons: [{ label: 'OK', v: 'ok', cls: 'primary' }] }); } break;
     case 'le-tag': { const d = draft; if (d.inc.includes(id)) { d.inc = d.inc.filter(x => x !== id); d.exc.push(id); }
       else if (d.exc.includes(id)) d.exc = d.exc.filter(x => x !== id); else d.inc.push(id); renderListEditor(); } break;
+    case 'le-star': draft.star = !!el.dataset.v; renderListEditor(); break;
     case 'le-mode': draft.mode = el.dataset.v; renderListEditor(); break;
     case 'le-prio': { const n = +el.dataset.v; draft.prio = draft.prio.includes(n) ? draft.prio.filter(x => x !== n) : [...draft.prio, n].sort(); renderListEditor(); } break;
     case 'le-when': draft.when = el.dataset.v || null; renderListEditor(); break;
@@ -625,6 +643,7 @@ async function act(a, el, e) {
     case 'export': exportFile(); break;
     // in de taakfiche
     case 'sheet-done': { const t = state.tasks.get(editing); saveSheetText(); store.setDone(editing, !t.done); closeSheet(); } break;
+    case 'sheet-star': saveSheetText(); store.updateTask(editing, { star: !state.tasks.get(editing).star }); openTask(editing); break;
     case 'set-prio': saveSheetText(); store.updateTask(editing, { prio: +el.dataset.v }); openTask(editing); break;
     case 'set-due': saveSheetText(); store.updateTask(editing, { due: el.dataset.v || null }); openTask(editing); break;
     case 'untag': saveSheetText(); store.updateTask(editing, { tagIds: state.tasks.get(editing).tagIds.filter(x => x !== id) }); openTask(editing); break;

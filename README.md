@@ -79,6 +79,7 @@ Claude kan ook taken opzoeken ("wat staat er vandaag op mijn lijst?") en afvinke
 | `tags_en_lijsten` | Alle tags en lijsten met het aantal open taken. |
 | `tag_instellen` | De uitleg van een tag vastleggen ("#fu: pas later opvolgen, altijd met datum"). |
 | `taak_afvinken` | Een taak afvinken of terug open zetten. |
+| `ster_zetten` | Een taak een ster geven of de ster weghalen. Met `taken_opvragen` en `ster: true` vraag je alle taken met een ster op. |
 
 Er is geen verwijder-tool: Claude kan niets wissen.
 
