@@ -4,8 +4,12 @@
 //   nooit in deze repo. Enkel de eigenaar (TOEGELATEN_UID in functions/.env.<project>) mag ze gebruiken.
 // - "mcp": eigen connector voor claude.ai, zodat Claude taken kan toevoegen en opvragen (zie mcp.js).
 //   Beveiligd met een lange geheime sleutel in het adres (geheim FACIENDA_MCP_SLEUTEL).
+// - "leeslink": zodra er een taak met een link bijkomt (gedeeld vanuit de browser), haalt deze functie het artikel op
+//   en zet ze een korte samenvatting van Claude in de uitleg van de taak (zie lezen.js).
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { behandelMcp } from './mcp.js';
+import { vatSamen, controleerUrl, voorlopigeTitel } from './lezen.js';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -133,6 +137,61 @@ export const mcp = onRequest(
     } catch (e) {
       console.error(e);
       if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Interne fout.' }, id: null });
+    }
+  },
+);
+
+// ---------- leeslijst: samenvatting bij een gedeelde link ----------
+// De app zet bij een gedeelde link `url` en `samenvatting: 'wachten'` op de taak. Deze functie pakt dat op
+// (ook als de gsm offline was en de taak pas later binnenkomt), zet 'bezig' en daarna 'klaar' of 'mislukt'.
+const MAX_LEZEN_PER_DAG = 100;
+export const leeslink = onDocumentWritten(
+  { document: 'users/{uid}/tasks/{taakId}', region: 'europe-west1', secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 180, memory: '512MiB', maxInstances: 2 },
+  async (event) => {
+    const na = event.data?.after?.data();
+    if (!na || na.samenvatting !== 'wachten' || !na.url) return;
+    const { uid } = event.params;
+    if (uid !== TOEGELATEN_UID.value()) return;
+    const db = getFirestore();
+    const taak = event.data.after.ref;
+    const vandaag = new Date().toISOString().slice(0, 10);
+
+    // Opeisen: enkel als de taak nog altijd wacht (een tweede melding van dezelfde wijziging doet dan niets).
+    const mag = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(taak);
+      if (!snap.exists || snap.data().samenvatting !== 'wachten') return false;
+      const teller = db.doc(`users/${uid}/meta/lezen`);
+      const t = (await tx.get(teller)).data() || {};
+      const n = t.dag === vandaag ? (t.aantal || 0) : 0;
+      if (n >= MAX_LEZEN_PER_DAG) { tx.update(taak, { samenvatting: 'mislukt', samenvattingFout: 'Daglimiet van samenvattingen bereikt.' }); return false; }
+      tx.set(teller, { dag: vandaag, aantal: n + 1, totaal: FieldValue.increment(1) }, { merge: true });
+      tx.update(taak, { samenvatting: 'bezig', samenvattingFout: FieldValue.delete() });
+      return true;
+    });
+    if (!mag) return;
+
+    const klaar = async (patch) => {
+      try { await taak.update({ ...patch, updatedAt: new Date().toISOString() }); }
+      catch (e) { console.warn('taak verdwenen?', e.message); }
+    };
+    const url = controleerUrl(na.url);
+    if (!url) { await klaar({ samenvatting: 'mislukt', samenvattingFout: 'Dit adres kan ik niet openen.' }); return; }
+    try {
+      const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY.value() });
+      const r = await vatSamen(client, MODEL, url);
+      // Opnieuw lezen: de gebruiker kan intussen de titel of uitleg aangepast hebben.
+      const nu = (await taak.get()).data() || {};
+      const patch = { samenvatting: 'klaar' };
+      if (r.titel && (nu.titelVoorlopig || voorlopigeTitel(nu.title))) patch.title = r.titel.slice(0, 200);
+      if (nu.titelVoorlopig) patch.titelVoorlopig = FieldValue.delete();
+      const oud = String(nu.notes || '').trim();
+      patch.notes = oud && !oud.includes(r.samenvatting) ? `${r.samenvatting}\n\n${oud}` : r.samenvatting;
+      await klaar(patch);
+      console.log('samengevat', url, r.gebruik);
+    } catch (e) {
+      console.error(e);
+      const boodschap = e instanceof Anthropic.APIError ? `Claude gaf een fout (${e.status ?? 'verbinding'}).` : (e.message || 'Onbekende fout.');
+      await klaar({ samenvatting: 'mislukt', samenvattingFout: boodschap.slice(0, 200) });
     }
   },
 );

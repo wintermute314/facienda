@@ -7,7 +7,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node test/mcp.test.mjs"
+    "test": "node test/mcp.test.mjs && node test/lezen.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

@@ -82,7 +82,7 @@ try {
   const taken = [...db.data.entries()].filter(([k]) => k.startsWith(`users/${UID}/tasks/`)).map(([k, v]) => ({ id: k.split('/').pop(), ...v }));
   const griet = taken.find(t => t.title.startsWith('Griet'));
   assert.equal(griet.prio, 2); assert.equal(griet.due, vandaag(1)); assert.equal(griet.done, false);
-  assert.equal(griet.schemaVersion, '1.2'); assert.deepEqual(griet.links, []);
+  assert.equal(griet.schemaVersion, '1.3'); assert.deepEqual(griet.links, []);
   assert.equal(griet.tagIds[0], 't1', 'bestaande persoon-tag hergebruikt');
   const kerst = [...db.data.entries()].find(([k, v]) => k.includes('/tags/') && v.name === 'kerst');
   assert.ok(kerst && kerst[1].kind === 'onderwerp', 'nieuwe tag aangemaakt');

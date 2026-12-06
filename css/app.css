@@ -282,3 +282,10 @@ div.slim { cursor: default; }
   background: linear-gradient(90deg, #a77a22, #e8c46a, #a77a22); border-radius: 2px 2px 1px 1px; }
 [data-style="kerst"] .ck::after { content: ""; position: absolute; left: 50%; top: -13px; width: 6px; height: 6px; transform: translateX(-50%);
   border: 1.5px solid #b8892b; border-radius: 50%; }
+
+/* Leeslijst: link en samenvatting op de taakfiche */
+.lees { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 10px 0 4px; }
+.lees .btn { text-decoration: none; }
+.lees .hint { margin: 0; }
+.lees-bezig { animation: lees-puls 1.6s ease-in-out infinite; }
+@keyframes lees-puls { 50% { opacity: .45; } }

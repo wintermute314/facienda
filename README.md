@@ -14,6 +14,8 @@ onder je eigen Google-account, met een offline-kopie op de gsm.
   Meerdere regels geven meerdere taken. Bestaande tags worden ook herkend als gewoon woord ("griet" → `@griet`); nieuwe tags enkel met # of @.
 - **✨ Structureer**: een langere, gedicteerde tekst laat je door Claude omzetten in taken met datum, prioriteit en tags. Je leest ze eerst na.
   Dat loopt via de Firebase-functie in `functions/` (zie hieronder). Zonder verbinding werkt gewoon Toevoegen.
+- **Leeslijst**: deel een artikel vanuit de browser op je gsm (Delen › Facienda), of plak een link in het invoerveld.
+  Het wordt een taak met `#lezen` en P4 in de lijst *Leeslijst*, en Claude zet er een samenvatting van een paar zinnen in de uitleg.
 
 Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 
@@ -29,7 +31,7 @@ Het datamodel staat in [schema/SCHEMA.md](schema/SCHEMA.md).
 | `vendor/firebase.js` | Firebase-SDK als één bestand (zie hieronder) |
 | `firestore.rules` | Beveiliging: enkel de eigenaar leest en schrijft zijn eigen gegevens |
 | `sw.js` | Service worker voor offline gebruik |
-| `functions/` | Firebase-functies: `structureer` (roept Claude aan met de geheime API-sleutel) en `mcp` (connector voor Claude, code in `functions/mcp.js`) |
+| `functions/` | Firebase-functies: `structureer` (roept Claude aan met de geheime API-sleutel), `leeslink` (samenvatting van gedeelde artikels, code in `functions/lezen.js`) en `mcp` (connector voor Claude, code in `functions/mcp.js`) |
 | `firebase.json`, `.firebaserc` | Instellingen voor `firebase deploy` |
 | `tools/` | Tests en het script voor `vendor/firebase.js` |
 
@@ -65,6 +67,31 @@ firebase deploy --only functions
 
 `functions/.env.*` staat in `.gitignore`. De functie gebruikt het model `claude-haiku-5-5`, telt het gebruik per dag
 in `users/<uid>/meta/gebruik` en stopt na 200 oproepen per dag.
+
+## Leeslijst: artikels delen en laten samenvatten
+
+**Delen.** Het manifest heeft een `share_target`: de geïnstalleerde app staat in het deelmenu van Android.
+Chrome opent dan `./?titel=…&tekst=…&link=…`; de app maakt er een taak van met `#lezen` en P4 (zo blijft hij uit de gewone
+takenlijst) en zet hem in de lijst *Leeslijst* (die maakt de app zelf de eerste keer). Dezelfde link twee keer delen opent de bestaande taak.
+Android leest een gewijzigd manifest pas na een tijdje opnieuw in. Staat Facienda na een dag nog niet in het deelmenu:
+verwijder de app van het startscherm en installeer ze opnieuw vanuit Chrome (je taken staan in Firestore, die blijven).
+
+**Samenvatten.** De functie `leeslink` reageert op elke taak met `samenvatting: 'wachten'`, ook als de gsm offline was en de taak
+pas later binnenkomt. Ze haalt de pagina op (ook pdf's), laat `claude-haiku-5-5` een titel en een samenvatting van twee tot vier
+zinnen in het Nederlands maken, en zet die vooraan in de uitleg. Lukt het zelf ophalen niet (betaalmuur, pagina die JavaScript nodig
+heeft), dan probeert Claude het met zijn eigen `web_fetch`. Mislukt het toch, dan staat de reden op de taakfiche, met een knop
+*Opnieuw proberen*. Hoogstens 100 samenvattingen per dag (teller in `users/<uid>/meta/lezen`). Een artikel kost een fractie van een cent.
+
+**Installeren**, op de computer waar ook `structureer` gedeployed werd (dezelfde geheime sleutel `ANTHROPIC_API_KEY`):
+
+```
+git pull
+cd functions && npm install && cd ..
+firebase deploy --only functions:leeslink
+```
+
+De eerste keer zet Firebase de diensten aan die een Firestore-trigger nodig heeft (Eventarc). Geeft de deploy een fout over
+rechten of een dienst die net aangezet is, wacht dan een paar minuten en voer hem opnieuw uit.
 
 ## Taken toevoegen vanuit Claude (connector)
 
