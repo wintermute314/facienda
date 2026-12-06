@@ -1,11 +1,11 @@
-# Datamodel Facienda (schema 1.2)
+# Datamodel Facienda (schema 1.3)
 
 Alle gegevens staan in Firestore onder de Google-account van de gebruiker: `users/{uid}/…`.
 Niemand anders kan ze lezen of schrijven (zie `firestore.rules`). Firestore houdt een kopie op de gsm,
 dus de app werkt ook offline en synchroniseert zodra er weer verbinding is.
 
-Elk document heeft `schemaVersion` (nu `"1.2"`), `createdAt` en `updatedAt`.
-Minor-versies (1.0 → 1.1 → 1.2) voegen alleen velden toe. De app negeert velden die ze niet kent.
+Elk document heeft `schemaVersion` (nu `"1.3"`), `createdAt` en `updatedAt`.
+Minor-versies (1.0 → 1.1 → 1.2 → 1.3) voegen alleen velden toe. De app negeert velden die ze niet kent.
 
 ## Het idee in één alinea
 
@@ -28,6 +28,10 @@ moet kopiëren of verplaatsen. Daarnaast kan je **taken aan elkaar koppelen** ("
 | `star` | boolean, optioneel (sinds 1.2) | Ster: de gebruiker heeft de taak gemarkeerd. Ontbreekt = geen ster. |
 | `links` | string[] | Id's van gekoppelde taken. Een koppeling staat altijd aan beide kanten. |
 | `source` | string | Optioneel: de oorspronkelijk gedicteerde tekst |
+| `url` | string, optioneel (sinds 1.3) | Link van een artikel op de leeslijst (gedeeld vanuit de browser of geplakt) |
+| `samenvatting` | `"wachten"` \| `"bezig"` \| `"klaar"` \| `"mislukt"`, optioneel (sinds 1.3) | Samenvatting door Claude. De app zet `"wachten"`; de Firebase-functie `leeslink` pikt dat op en zet de samenvatting vooraan in `notes`. |
+| `samenvattingFout` | string, optioneel (sinds 1.3) | Waarom de samenvatting mislukte |
+| `titelVoorlopig` | boolean, optioneel (sinds 1.3) | `true` = de titel komt van het delen; de functie mag hem vervangen door de echte artikeltitel. Wordt `false` zodra je de titel zelf aanpast. |
 
 ## `tags/{id}`
 
@@ -55,7 +59,7 @@ Een tag hernoemen verandert alleen dit document. Taken verwijzen naar de id, dus
 
 ## `meta/…`
 
-Tellers van de Firebase-functies, niet zichtbaar in de app: `meta/gebruik` (structureer) en `meta/mcp`
+Tellers van de Firebase-functies, niet zichtbaar in de app: `meta/gebruik` (structureer), `meta/lezen` (samenvattingen) en `meta/mcp`
 (wijzigingen via de Claude-connector: `dag`, `aantal`, `laatst`).
 
 ## Snelle notatie bij het invoeren

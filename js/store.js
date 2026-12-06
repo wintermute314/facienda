@@ -4,7 +4,7 @@
 import { firebaseConfig } from './config.js';
 import { addDays, isoDate, DEFAULT_PRIO, WEEKDAYS, parseQuick, matchExistingTags } from './parse.js';
 
-export const SCHEMA_VERSION = '1.2';
+export const SCHEMA_VERSION = '1.3';
 export const state = { tasks: new Map(), tags: new Map(), lists: new Map(), user: null, mode: firebaseConfig ? 'firebase' : 'demo', ready: false };
 
 let listeners = [];
@@ -121,9 +121,27 @@ async function write(ops) {
 
 export function addTask(t) {
   const id = newId();
+  // Leeslijst (sinds 1.3): url, samenvatting ('wachten' laat de Firebase-functie het artikel samenvatten) en titelVoorlopig.
+  const lees = t.url ? { url: t.url, samenvatting: t.samenvatting || 'wachten', titelVoorlopig: !!t.titelVoorlopig } : {};
   write([{ coll: 'tasks', id, op: 'set', data: { title: t.title, notes: t.notes || '', tagIds: t.tagIds || [], prio: t.prio || DEFAULT_PRIO, due: t.due || null,
-    done: false, doneAt: null, links: [], source: t.source || '', schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() } }]);
+    done: false, doneAt: null, links: [], source: t.source || '', ...lees, schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() } }]);
+  if (t.url && state.mode === 'demo') demoSummary(id);
   return id;
+}
+// Demomodus: geen Claude, enkel een voorbeeldtekst na een paar seconden.
+function demoSummary(id) {
+  setTimeout(() => { if (state.tasks.has(id)) updateTask(id, { samenvatting: 'bezig' }); }, 800);
+  setTimeout(() => {
+    const t = state.tasks.get(id); if (!t) return;
+    const notes = ['(Voorbeeld) Hier zet Claude in de echte app een samenvatting van twee tot vier zinnen: waarover het artikel gaat en wat de kern is.', t.notes].filter(Boolean).join('\n\n');
+    updateTask(id, { samenvatting: 'klaar', notes, ...(t.titelVoorlopig ? { titelVoorlopig: false } : {}) });
+  }, 3000);
+}
+// Samenvatting (opnieuw) laten maken voor een taak met een link.
+export function requestSummary(id) {
+  const t = state.tasks.get(id); if (!t?.url) return;
+  updateTask(id, { samenvatting: 'wachten', samenvattingFout: '' });
+  if (state.mode === 'demo') demoSummary(id);
 }
 export function updateTask(id, patch) { write([{ coll: 'tasks', id, op: 'update', data: { ...patch, updatedAt: now() } }]); }
 export function setDone(id, done) { updateTask(id, { done, doneAt: done ? now() : null }); }
@@ -142,10 +160,10 @@ export function linkTasks(a, b, on = true) {
 }
 
 export function findTag(name) { name = name.toLowerCase(); return [...state.tags.values()].find(t => t.name === name) || null; }
-export function ensureTag(name, kind = 'onderwerp') {
+export function ensureTag(name, kind = 'onderwerp', extra = {}) {
   const found = findTag(name); if (found) return found.id;
   const id = newId();
-  write([{ coll: 'tags', id, op: 'set', data: { name: name.toLowerCase(), kind, schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() } }]);
+  write([{ coll: 'tags', id, op: 'set', data: { name: name.toLowerCase(), kind, ...extra, schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now() } }]);
   return id;
 }
 export function updateTag(id, patch) {

@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = '1.2';
+export const SCHEMA_VERSION = '1.3';
 const TIJDZONE = 'Europe/Brussels';
 const MAX_SCHRIJF_PER_DAG = 300;
 const WANNEER = ['te-laat', 'vandaag', 'week', 'geen-datum'];
@@ -82,6 +82,7 @@ function taakRegel(t, tagsById) {
   const tg = (t.tagIds || []).map(id => tagsById.get(id)).filter(Boolean).map(tagLabel);
   if (tg.length) delen.push(tg.join(' '));
   if (t.done) delen.push('afgevinkt');
+  if (t.url) delen.push(`link ${t.url}`);
   return `- ${t.title} (${delen.join(', ')}) [id ${t.id}]${t.notes ? `\n  ${t.notes.replace(/\n/g, ' ').slice(0, 300)}` : ''}`;
 }
 const tekst = (s) => ({ content: [{ type: 'text', text: s }] });

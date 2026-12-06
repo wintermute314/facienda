@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { state } from './store.js';
 import { parseQuick, matchExistingTags, isoDate, addDays } from './parse.js';
 
-export const APP_VERSION = '0.3.17';
+export const APP_VERSION = '0.4.0';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -127,6 +127,7 @@ function taskRow(t) {
       <span class="tt">${esc(t.title)}</span>
       ${t.notes ? `<span class="tn">${esc(t.notes)}</span>` : ''}
       <span class="tm">
+        ${t.url ? `<span class="lk">🌐 ${esc(hostOf(t.url))}</span>${leesStatus(t)}` : ''}
         ${t.prio && t.prio < 4 ? `<span class="prio">P${t.prio}</span>` : ''}
         ${t.due ? `<span class="due ${late ? 'late' : ''}">${fmtDue(t.due)}</span>` : ''}
         ${(t.tagIds || []).map(id => tagChip(id)).join('')}
@@ -444,6 +445,7 @@ function openTask(id) {
       <button class="btn outline star-btn ${t.star ? 'on' : ''}" data-act="sheet-star" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Ster weghalen' : 'Ster geven'}">${t.star ? '★' : '☆'}</button></div>
     <label class="lbl" for="e-title">Taak</label>
     <textarea id="e-title" rows="2">${esc(t.title)}</textarea>
+    ${t.url ? leesBlok(t) : ''}
     <label class="lbl" for="e-notes">Uitleg</label>
     <textarea id="e-notes" rows="3" placeholder="Meer uitleg, een link…">${esc(t.notes || '')}</textarea>
     <span class="lbl">Prioriteit</span>
@@ -526,7 +528,7 @@ function saveSheetText() {
   const t = state.tasks.get(editing); if (!t) return;
   const title = $('#e-title')?.value.trim(), notes = $('#e-notes')?.value.trim() ?? '';
   const patch = {};
-  if (title && title !== t.title) patch.title = title;
+  if (title && title !== t.title) { patch.title = title; if (t.titelVoorlopig) patch.titelVoorlopig = false; } // zelf aangepast: Claude laat de titel staan
   if (notes !== (t.notes || '')) patch.notes = notes;
   if (Object.keys(patch).length) store.updateTask(editing, patch);
 }
@@ -656,6 +658,7 @@ async function act(a, el, e) {
     case 'tag-on': addTagToTask(id); break;
     case 'link': saveSheetText(); store.linkTasks(editing, id, true); openTask(editing); toast('Gekoppeld'); break;
     case 'unlink': saveSheetText(); store.linkTasks(editing, id, false); openTask(editing); break;
+    case 'resummarize': store.requestSummary(editing); openTask(editing); toast('Samenvatting wordt gemaakt'); break;
     case 'delete-task': {
       const r = await ask({ title: 'Taak verwijderen?', body: `<p>${esc(state.tasks.get(editing)?.title)}</p>`, buttons: [{ label: 'Annuleren', v: 'no' }, { label: 'Verwijderen', v: 'ok', cls: 'danger' }] });
       if (r.action === 'ok') { store.deleteTask(editing); editing = null; $('#sheet').hidden = true; render(); toast('Verwijderd'); } } break;
@@ -757,7 +760,10 @@ function previewCapture() {
   box.hidden = false;
 }
 function addFromCapture() {
-  const rows = parseCapture($('#cap')?.value || '');
+  const raw = ($('#cap')?.value || '').trim();
+  // Enkel een link geplakt: op de leeslijst, met samenvatting.
+  if (/^https?:\/\/\S+$/i.test(raw)) { capText = ''; capDraft = ''; $('#cap').value = ''; $('#addsheet').hidden = true; addShared({ link: raw }); return; }
+  const rows = parseCapture(raw);
   if (!rows.length) { toast('Typ of dicteer eerst een taak.'); $('#cap')?.focus(); return; }
   for (const { line, p, extra } of rows) {
     const tagIds = [...new Set([...p.tags.map(tg => store.ensureTag(tg.name, tg.kind)), ...extra])];
@@ -828,6 +834,59 @@ function showError(err) {
   toast('Er liep iets mis. Details staan onder Meer.');
   const r = $('#report'); r.querySelector('.panel').innerHTML = `<h2>Er liep iets mis</h2><p>${esc(err.message || err)}</p><p class="muted small">${esc(diag(err))}</p><button class="btn primary" data-close>OK</button>`;
   r.hidden = false;
+}
+
+// ---------- leeslijst: links delen vanuit de browser ----------
+// Het manifest (share_target) opent de app als ./?titel=…&tekst=…&link=… . Chrome op Android zet de link meestal in "tekst".
+// De taak krijgt #lezen en P4 (zo blijft ze uit de gewone takenlijst) en komt in de lijst "Leeslijst".
+// De Firebase-functie "leeslink" zet daarna een samenvatting van Claude in de uitleg.
+const SHARE_KEY = 'facienda.gedeeld';
+const LEES_UITLEG = 'Artikels en links om later te lezen, gedeeld vanuit de browser. Claude zet er een korte samenvatting bij.';
+let pendingShare = (() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has('titel') || q.has('tekst') || q.has('link')) {
+    const d = { titel: q.get('titel') || '', tekst: q.get('tekst') || '', link: q.get('link') || '' };
+    try { sessionStorage.setItem(SHARE_KEY, JSON.stringify(d)); } catch (e) {} // bewaard voor als je je eerst nog moet aanmelden
+    history.replaceState(null, '', location.pathname + '#/taken');
+    return d;
+  }
+  try { return JSON.parse(sessionStorage.getItem(SHARE_KEY)) || null; } catch (e) { return null; }
+})();
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; } }
+function leesStatus(t) {
+  if (t.samenvatting === 'wachten' || t.samenvatting === 'bezig') return '<span class="lk lees-bezig">✨ samenvatting…</span>';
+  if (t.samenvatting === 'mislukt') return '<span class="lk">⚠ geen samenvatting</span>';
+  return '';
+}
+function leesBlok(t) {
+  const bezig = t.samenvatting === 'wachten' || t.samenvatting === 'bezig';
+  return `<div class="lees">
+    <a class="btn outline" href="${esc(t.url)}" target="_blank" rel="noopener">🌐 Artikel openen · ${esc(hostOf(t.url))}</a>
+    ${bezig ? `<p class="hint">✨ Claude maakt een samenvatting. Die verschijnt zo in de uitleg.</p>` : ''}
+    ${t.samenvatting === 'mislukt' ? `<p class="hint">⚠ Geen samenvatting: ${esc(t.samenvattingFout || 'onbekende fout')}</p>` : ''}
+    ${!bezig && t.samenvatting !== 'klaar' ? `<button class="btn sm ai" data-act="resummarize">✨ ${t.samenvatting === 'mislukt' ? 'Opnieuw proberen' : 'Samenvatting maken'}</button>` : ''}
+  </div>`;
+}
+function addShared(d) {
+  d = { titel: '', tekst: '', link: '', ...d };
+  const all = `${d.link} ${d.tekst} ${d.titel}`;
+  const url = (all.match(/https?:\/\/[^\s<>"]+/i)?.[0] || '').replace(/[).,;!?]+$/, '');
+  if (!url) { // geen link: gewoon een taak van de tekst maken
+    const title = (d.titel || d.tekst).trim().slice(0, 200);
+    if (title) { store.addTask({ title, notes: d.titel && d.tekst ? d.tekst : '', source: 'gedeeld' }); toast('Taak toegevoegd'); }
+    location.hash = '#/taken'; render(); return;
+  }
+  const dup = [...state.tasks.values()].find(t => t.url === url && !t.done);
+  if (dup) { location.hash = '#/taken'; render(); openTask(dup.id); toast('Stond al op je leeslijst'); return; }
+  const tagId = store.ensureTag('lezen', 'soort', { uitleg: LEES_UITLEG });
+  let list = [...state.lists.values()].find(l => (l.rule?.all || []).length === 1 && l.rule.all[0] === tagId);
+  const listId = list ? list.id : store.addList({ name: 'Leeslijst', rule: { all: [tagId], any: [], none: [], prio: [1, 2, 3, 4], when: null } });
+  const extra = d.tekst.replace(url, '').trim();
+  const title = (d.titel || (extra && extra.length < 150 ? extra : '') || `Artikel op ${hostOf(url)}`).replace(/\s+/g, ' ').trim().slice(0, 200);
+  const notes = extra && extra !== title ? extra.slice(0, 2000) : '';
+  store.addTask({ title, notes, tagIds: [tagId], prio: 4, url, titelVoorlopig: true, source: 'gedeeld: ' + url });
+  location.hash = '#/lijst/' + listId; render();
+  toast(state.mode === 'firebase' && !navigator.onLine ? 'Op je leeslijst. De samenvatting volgt als je weer online bent.' : 'Op je leeslijst gezet. De samenvatting volgt zo.');
 }
 
 // ---------- router en tekenen ----------
@@ -942,6 +1001,7 @@ document.addEventListener('keydown', (e) => {
 
 store.onChange(() => {
   if (state.error) { const err = state.error; state.error = null; showError(err); }
+  if (pendingShare && state.ready && state.user) { const d = pendingShare; pendingShare = null; try { sessionStorage.removeItem(SHARE_KEY); } catch (e) {} addShared(d); return; }
   if (editing && !$('#sheet').hidden) return; // fiche niet onder de vingers vernieuwen
   if (draft && !$('#listsheet').hidden) { renderListEditor(); return; }
   render();
