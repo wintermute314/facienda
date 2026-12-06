@@ -32,7 +32,7 @@ const srv = http.createServer((req, res) => {
 await new Promise(r => srv.listen(0, r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const oproepen = [];
-const nep = (antwoord) => ({ messages: { create: async (a) => { oproepen.push(a); return { stop_reason: 'end_turn', content: [{ type: 'text', text: antwoord }], usage: { input_tokens: 1, output_tokens: 1 } }; } } });
+const nep = (antwoord, fetch = { type: 'web_fetch_result', url: 'x', content: {} }) => ({ messages: { create: async (a) => { oproepen.push(a); return { stop_reason: 'end_turn', content: [{ type: 'web_fetch_tool_result', tool_use_id: 't', content: fetch }, { type: 'text', text: antwoord }], usage: { input_tokens: 1, output_tokens: 1 } }; } } });
 try {
   let r = await vatSamen(nep('{"titel":"Betere titel","samenvatting":"Het gaat over iets."}'), 'm', `${base}/artikel`);
   assert.deepEqual([r.titel, r.samenvatting], ['Betere titel', 'Het gaat over iets.']);
@@ -47,5 +47,7 @@ try {
 
   // Geblokkeerd en ook web_fetch vindt niets: duidelijke fout.
   await assert.rejects(vatSamen(nep('{"titel":"","samenvatting":""}'), 'm', `${base}/weg`), /403/);
+  // web_fetch mislukte maar Claude gokt toch op het adres: niet aanvaarden.
+  await assert.rejects(vatSamen(nep('{"titel":"Gok","samenvatting":"Op basis van het adres."}', { type: 'web_fetch_tool_error', error_code: 'url_not_accessible' }), 'm', `${base}/weg`), /url_not_accessible/);
 } finally { srv.close(); }
 console.log('lezen: alles in orde');
