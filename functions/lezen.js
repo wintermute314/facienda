@@ -131,6 +131,7 @@ export async function vatSamen(client, model, url) {
     content = `Vat dit artikel samen voor de leeslijst.\nAdres: ${url}\n${p.site ? `Website: ${p.site}\n` : ''}Titel volgens de pagina: ${p.titel || '(geen)'}\n${p.beschrijving ? `Beschrijving: ${p.beschrijving}\n` : ''}\n<pagina>\n${p.tekst.slice(0, MAX_TEKST)}\n</pagina>`;
   }
 
+  if (!content) console.warn('zelf ophalen mislukt', url, op.fout || `te weinig tekst (${op.pagina?.tekst.length ?? 0} tekens)`);
   if (content) {
     const res = await client.messages.create({
       model, max_tokens: 2000, system: SYSTEEM,
@@ -144,16 +145,23 @@ export async function vatSamen(client, model, url) {
   }
 
   // Zelf ophalen lukte niet (geblokkeerd, of de pagina heeft JavaScript nodig): Claude haalt ze op met web_fetch.
-  const messages = [{ role: 'user', content: `Haal deze pagina op met web_fetch en vat ze samen voor de leeslijst: ${url}\n\nAntwoord daarna enkel met JSON: {"titel": "…", "samenvatting": "…"}. Lukt het ophalen niet, antwoord dan {"titel": "", "samenvatting": ""}.` }];
+  const messages = [{ role: 'user', content: `Haal deze pagina op met web_fetch en vat ze samen voor de leeslijst: ${url}\n\nBaseer je enkel op de tekst die web_fetch teruggeeft, nooit op het adres of op wat je al weet. Antwoord daarna enkel met JSON: {"titel": "…", "samenvatting": "…"}. Kon je de pagina niet lezen, antwoord dan {"titel": "", "samenvatting": ""}.` }];
   const tools = [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 2, max_content_tokens: 20000 }];
-  let res;
+  let res; const resultaten = [];
   for (let i = 0; i < 3; i++) {
     res = await client.messages.create({ model, max_tokens: 4000, system: SYSTEEM, messages, tools, output_config: { effort: 'low' } });
+    resultaten.push(...res.content.filter(b => b.type === 'web_fetch_tool_result'));
     if (res.stop_reason !== 'pause_turn') break;
     messages.push({ role: 'assistant', content: res.content });
   }
   if (res.stop_reason === 'refusal') throw new Error('Claude wilde deze pagina niet samenvatten.');
+  // Enkel aanvaarden als web_fetch echt iets las; anders zou Claude op de titel in het adres gokken.
+  const gelezen = resultaten.some(b => b.content?.type === 'web_fetch_result');
+  const fetchFout = resultaten.map(b => b.content?.error_code).find(Boolean);
   const out = leesJson(tekstVan(res));
-  if (!out?.samenvatting) throw new Error(op.fout || 'De pagina kon niet gelezen worden (betaalmuur of geblokkeerd).');
+  if (!gelezen || !out?.samenvatting) {
+    const waarom = [op.fout, fetchFout && `web_fetch: ${fetchFout}`].filter(Boolean).join(' · ');
+    throw new Error(`De pagina kon niet gelezen worden${waarom ? ` (${waarom})` : ' (betaalmuur of geblokkeerd)'}.`);
+  }
   return { titel: String(out.titel || '').trim(), samenvatting: String(out.samenvatting).trim(), gebruik: res.usage };
 }

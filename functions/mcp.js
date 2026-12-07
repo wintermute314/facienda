@@ -104,10 +104,11 @@ export async function maakServer(db, uid) {
   const st = opslag(db, uid);
   const huidigeTags = await st.tags();
   const gids = tagGids(huidigeTags);
-  const server = new McpServer({ name: 'facienda', version: '1.2.0' }, {
+  const server = new McpServer({ name: 'facienda', version: '1.3.0' }, {
     instructions: 'Facienda is de persoonlijke takenlijst van de gebruiker (Nederlands). Taken hebben een titel, prioriteit P1 (dringend) tot P4 (ooit eens), '
       + 'een optionele datum, tags (#onderwerp, @persoon) en eventueel een ster (gemarkeerd). Lijsten zijn bewaarde selecties op tags, prioriteit en datum. '
-      + `${TAGREGELS} Bevestig na het toevoegen kort wat er op de lijst kwam, met de gekozen tags en datum.\n\nBestaande tags:\n${gids}`,
+      + `${TAGREGELS} Wil de gebruiker een artikel of link bewaren om later te lezen, geef de link dan mee in het veld link: Facienda maakt de samenvatting zelf. `
+      + `Bevestig na het toevoegen kort wat er op de lijst kwam, met de gekozen tags en datum.\n\nBestaande tags:\n${gids}`,
   });
 
   server.registerTool('taken_toevoegen', {
@@ -123,6 +124,8 @@ export async function maakServer(db, uid) {
         datum: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Einddatum JJJJ-MM-DD. Weglaten als er geen datum is.'),
         ster: z.boolean().optional().describe('true = taak krijgt een ster (gemarkeerd). Enkel als de gebruiker dat vraagt.'),
         tags: z.array(z.string().max(41)).max(6).optional().describe('Tags: "@naam" voor een persoon, "#onderwerp" of gewoon "onderwerp" voor de rest. Bestaande tags worden hergebruikt, nieuwe aangemaakt. Liefst hoogstens 4.'),
+        link: z.string().url().max(2000).optional().describe('Link van een artikel of webpagina om later te lezen (leeslijst). Facienda haalt de pagina dan zelf op en zet er een samenvatting van Claude bij: '
+          + 'schrijf dan zelf geen samenvatting in notities en zet de link er niet nog eens in. De taak krijgt vanzelf #lezen en P4, tenzij je zelf een prio geeft.'),
       })).min(1).max(50),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -139,13 +142,15 @@ export async function maakServer(db, uid) {
       }
       return t.id;
     };
+    // Een link: leeslijst. De functie leeslink pikt samenvatting 'wachten' op en zet de samenvatting in de notities.
+    const lees = (k) => k.link && /^https?:\/\//i.test(k.link) ? { url: k.link.trim(), samenvatting: 'wachten', titelVoorlopig: true } : {};
     const docs = taken.map(k => ({
       id: newId(),
       data: {
         title: k.titel.trim(), notes: (k.notities || '').trim(),
-        tagIds: [...new Set((k.tags || []).map(tagId).filter(Boolean))],
-        prio: k.prio || 3, due: k.datum || null, ...(k.ster ? { star: true } : {}), done: false, doneAt: null, links: [], source: '',
-        schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now(),
+        tagIds: [...new Set([...(k.tags || []), ...(lees(k).url ? ['lezen'] : [])].map(tagId).filter(Boolean))],
+        prio: k.prio || (lees(k).url ? 4 : 3), due: k.datum || null, ...(k.ster ? { star: true } : {}), done: false, doneAt: null, links: [], source: '',
+        ...lees(k), schemaVersion: SCHEMA_VERSION, createdAt: now(), updatedAt: now(),
       },
     }));
     await st.tel(docs.length + nieuweTags.length);

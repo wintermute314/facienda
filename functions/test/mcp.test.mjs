@@ -88,6 +88,15 @@ try {
   assert.ok(kerst && kerst[1].kind === 'onderwerp', 'nieuwe tag aangemaakt');
   assert.equal(griet.tagIds[1], kerst[0].split('/').pop());
   assert.equal(taken.find(t => t.title === 'Lampen kopen').prio, 3);
+  assert.equal(griet.url, undefined, 'gewone taak: geen leeslijst-velden');
+
+  // Link: leeslijst met samenvatting door de functie leeslink.
+  const lees = await client.callTool({ name: 'taken_toevoegen', arguments: { taken: [{ titel: 'Artikel over AI lezen', link: 'https://www.anthropic.com/research/x' }] } });
+  assert.ok(!lees.isError, JSON.stringify(lees));
+  const lt = [...db.data.values()].find(v => v.title === 'Artikel over AI lezen');
+  assert.equal(lt.url, 'https://www.anthropic.com/research/x'); assert.equal(lt.samenvatting, 'wachten'); assert.equal(lt.titelVoorlopig, true); assert.equal(lt.prio, 4);
+  const lezenTag = [...db.data.entries()].find(([k, v]) => k.includes('/tags/') && v.name === 'lezen');
+  assert.ok(lezenTag && lt.tagIds.includes(lezenTag[0].split('/').pop()), '#lezen erbij');
 
   const lijst = await client.callTool({ name: 'taken_opvragen', arguments: { lijst: 'huis' } });
   console.log(lijst.content[0].text);
