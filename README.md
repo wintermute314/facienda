@@ -138,5 +138,8 @@ Naam `Facienda`, adres `https://europe-west1-facienda-360b6.cloudfunctions.net/m
 ## Beveiliging
 
 De Firebase-webconfiguratie in `js/config.js` is geen geheim. De toegang wordt geregeld door
-`firestore.rules` (plak die in Firebase › Firestore › Regels). Een Claude-API-sleutel komt nooit in deze repo: die staat als geheim in Google Cloud en enkel de functie kan hem lezen.
+`firestore.rules` (plak die in Firebase › Firestore › Regels › Publiceren). Die regels laten enkel de uid van de eigenaar toe:
+andere Google-accounts kunnen zich wel aanmelden, maar kunnen niets lezen of bewaren. Een uid is geen geheim.
+Gebruikt iemand anders deze code voor een eigen Facienda, dan vervangt hij die uid in `firestore.rules` door de zijne
+(Firebase › Authentication › Users › User UID). Een Claude-API-sleutel komt nooit in deze repo: die staat als geheim in Google Cloud en enkel de functie kan hem lezen.
 De functie aanvaardt enkel oproepen van de ingelogde eigenaar (`TOEGELATEN_UID`).
